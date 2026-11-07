@@ -182,7 +182,6 @@
 	</div>
 </div>
 
-<script src="js/sendspin-display.js?v=3"></script>
 <?php
 	//workerLog('-- footer.php');
 	$return_val = session_write_close();
