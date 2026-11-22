@@ -16,7 +16,7 @@ SendSpin is a synchronized multi-room audio receiver. This integration adds Send
 
 ## Requirements
 
-- moOde 9.x or later — verified against the current release, moOde 10.3.6 (r1036, Trixie); the fork is re-merged with every new upstream release
+- moOde 9.x or later — fork re-merged with upstream r1037 (moOde 10.3.7, Trixie); installer verified on moOde 10.3.6 (r1036) and re-merged with every new upstream release
 - **Live-verified on moOde 10.3.6** (in-place update from 10.3.5, 2026-10-12; SendSpin upgraded 2026-10-17): installer v4.1.11 reports 19/19 components, the `sendspin` service runs enabled with the daemon holding `_audioout`, CLI **8.0.0** is pinned with the `aiosendspin>=9.1.1,<9.2` override recorded in the uv receipt, MA 2.10.6 sees `moode-sendspin` available, and a silent playback test passed with zero errors
 - Raspberry Pi 3/4/5
 - Network connection to a SendSpin server (e.g., Music Assistant)
@@ -33,7 +33,7 @@ The installer automatically installs Python 3, `uv` (Python package manager), an
 
 ## Installer
 
-**`moode-sendspin-installer.sh`** — Full-featured installer with backup, uninstall, component detection, and all features. **Current version: v4.1.12** (SendSpin 8.0.0 pin + aiosendspin `>=9.1.1,<9.2` override; v4.1.12 range pin + honest Update button (patches via the button, majors via the installer); moOde 10.3.6 / r1036 support; v4.1.9 audit fixes: SENDSPINMETA_FILE constant, ExecStopPost name sync, backup-restore stdout fix, complete uninstall; v4.1.10 minor batch: dead update-check removal, ssp-config key allowlist, setup guide fetched from repo, moode-worker.service removal; fork issue #21 fixes: confirmation prompts read from /dev/tty so piped `curl | sudo bash` installs stay answerable, SendSpin stop-hook renamed to `sendspin-spspost.sh` so moOde's stock Spotify `spspost.sh` is never installed over or deleted; idempotent re-runs — safe to run repeatedly, no duplicate DB rows; partial installations detected and repaired automatically; boot-time auto-start honors the UI toggle).
+**`moode-sendspin-installer.sh`** — Full-featured installer with backup, uninstall, component detection, and all features. **Current version: v4.1.12** (SendSpin 8.0.0 pin + aiosendspin `>=9.1.1,<9.2` override; v4.1.12 range pin + honest Update button (patches via the button, majors via the installer); moOde 10.3.7 / r1037 support; v4.1.9 audit fixes: SENDSPINMETA_FILE constant, ExecStopPost name sync, backup-restore stdout fix, complete uninstall; v4.1.10 minor batch: dead update-check removal, ssp-config key allowlist, setup guide fetched from repo, moode-worker.service removal; fork issue #21 fixes: confirmation prompts read from /dev/tty so piped `curl | sudo bash` installs stay answerable, SendSpin stop-hook renamed to `sendspin-spspost.sh` so moOde's stock Spotify `spspost.sh` is never installed over or deleted; idempotent re-runs — safe to run repeatedly, no duplicate DB rows; partial installations detected and repaired automatically; boot-time auto-start honors the UI toggle).
 
 ### Installation
 
