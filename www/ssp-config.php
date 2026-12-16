@@ -197,10 +197,11 @@ $_select['log_level'] .= "<option value=\"ERROR\" " . (($log_level == 'ERROR') ?
 $keep_device_open = $cfgSendspin['keep_device_open'] ?? '0';
 $_select['keep_device_open'] = '';
 $_select['keep_device_open'] .= "<option value=\"0\" " . (($keep_device_open == '0') ? "selected" : "") . ">Close on stop (default)</option>\n";
-$_select['keep_device_open'] .= "<option value=\"always\" " . (($keep_device_open == 'always') ? "selected" : "") . ">Always keep open (DAC click fix)</option>\n";
+$_select['keep_device_open'] .= "<option value=\"5\" " . (($keep_device_open == '5') ? "selected" : "") . ">5 seconds</option>\n";
 $_select['keep_device_open'] .= "<option value=\"10\" " . (($keep_device_open == '10') ? "selected" : "") . ">10 seconds</option>\n";
 $_select['keep_device_open'] .= "<option value=\"30\" " . (($keep_device_open == '30') ? "selected" : "") . ">30 seconds</option>\n";
 $_select['keep_device_open'] .= "<option value=\"60\" " . (($keep_device_open == '60') ? "selected" : "") . ">60 seconds</option>\n";
+$_select['keep_device_open'] .= "<option value=\"always\" " . (($keep_device_open == 'always') ? "selected" : "") . ">Always keep open (DAC click fix)</option>\n";
 
 
 
