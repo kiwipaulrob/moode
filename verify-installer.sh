@@ -157,12 +157,12 @@ UNIQ=$(grep -c "param TEXT UNIQUE NOT NULL" moode-sendspin-installer.sh)
 python3 << 'EOF'
 import sqlite3, re
 src = open('moode-sendspin-installer.sh').read()
-# pull the 4 INSERT OR IGNORE cfg_sendspin seed lines
+# pull the 5 INSERT OR IGNORE cfg_sendspin seed lines
 m = re.search(r'install_database_entries_full\(\) \{(.*?)^\}$', src, re.S | re.M)
 body = m.group(1)
 hm = re.search(r"<< 'EOF'\n(.*?)^EOF$", body, re.S | re.M)
 seeds = [l for l in hm.group(1).splitlines() if 'INSERT OR IGNORE INTO cfg_sendspin' in l]
-assert len(seeds) == 4, f'expected 4 cfg_sendspin seeds, got {len(seeds)}'
+assert len(seeds) == 5, f'expected 5 cfg_sendspin seeds, got {len(seeds)}'
 db = sqlite3.connect(':memory:')
 # recreate EXACTLY the installer's table DDL (must include UNIQUE now)
 db.execute('CREATE TABLE IF NOT EXISTS cfg_sendspin (id INTEGER PRIMARY KEY, param TEXT UNIQUE NOT NULL, value CHAR (128))')
@@ -170,8 +170,8 @@ for s in seeds: db.execute(s)
 c1 = db.execute('SELECT count(*) FROM cfg_sendspin').fetchone()[0]
 for s in seeds: db.execute(s)
 c2 = db.execute('SELECT count(*) FROM cfg_sendspin').fetchone()[0]
-ok = c1 == 4 and c2 == 4
-print(f'  [{"PASS" if ok else "FAIL"}] cfg_sendspin fresh={c1} re-run={c2} (must stay 4)')
+ok = c1 == 5 and c2 == 5
+print(f'  [{"PASS" if ok else "FAIL"}] cfg_sendspin fresh={c1} re-run={c2} (must stay 5)')
 raise SystemExit(0 if ok else 1)
 EOF
 [ $? -eq 0 ] && PASS=$((PASS+1)) || FAIL=$((FAIL+1))

@@ -90,6 +90,19 @@
 			</div>
 
 
+			<div class="config-horiz-rule">Audio device hold</div>
+
+			<label class="control-label" for="keep-device-open">Keep device open</label>
+			<div class="controls">
+				<select id="keep-device-open" class="config-select-large" name="config[keep_device_open]">
+					$_select[keep_device_open]
+				</select>
+				<a aria-label="Help" class="config-info-toggle" data-cmd="info-keep-device-open" href="#notarget"><i class="fa-regular fa-sharp fa-info-circle"></i></a>
+				<span id="info-keep-device-open" class="config-help-info">
+					Hold the audio device open after playback stops. Use "Always keep open" to prevent DAC relay clicks on pause/seek/skip with USB DACs that lose lock when the device closes (SMSL/XMOS class). Note: with "always", the device stays busy — other renderers cannot open it until SendSpin is stopped.
+				</span>
+			</div>
+
 			<div class="config-horiz-rule">Audio output</div>
 
 			<label class="control-label">Audio device</label>

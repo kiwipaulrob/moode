@@ -553,6 +553,7 @@ INSERT OR IGNORE INTO cfg_sendspin (param, value) VALUES ('audio_codec', 'flac')
 INSERT OR IGNORE INTO cfg_sendspin (param, value) VALUES ('audio_rate', '48000');
 INSERT OR IGNORE INTO cfg_sendspin (param, value) VALUES ('audio_depth', '16');
 INSERT OR IGNORE INTO cfg_sendspin (param, value) VALUES ('log_level', 'INFO');
+INSERT OR IGNORE INTO cfg_sendspin (param, value) VALUES ('keep_device_open', '0');
 EOF
     
     record_install "database_minimal"
@@ -748,6 +749,8 @@ function generateSendspinService($dbh = null) {
     $rate = in_array($cfg['audio_rate'] ?? '', ['44100', '48000', '96000']) ? $cfg['audio_rate'] : '48000';
     $depth = in_array($cfg['audio_depth'] ?? '', ['16', '24', '32']) ? $cfg['audio_depth'] : '16';
         $log_level = in_array($cfg['log_level'] ?? '', ['DEBUG', 'INFO', 'WARNING', 'ERROR']) ? $cfg['log_level'] : 'INFO';
+        $keep_open = $cfg['keep_device_open'] ?? '0';
+        $keep_open = preg_match('/^(0|always|[1-9][0-9]*)$/', (string)$keep_open) ? (string)$keep_open : '0';
 
         $audio_format = "{$codec}:{$rate}:{$depth}:2";
 
@@ -762,6 +765,7 @@ function generateSendspinService($dbh = null) {
     ExecStartPre=/var/local/www/commandw/sendspin-spspre.sh
     ExecStart=/root/.local/share/uv/tools/sendspin/bin/sendspin daemon --audio-device _audioout --audio-format {$audio_format} --name moode-sendspin \\
         --log-level {$log_level} \\
+        --keep-device-open {$keep_open} \\
         --hook-start /var/local/www/commandw/sendspin-metadata.sh \\
         --hook-stop /var/local/www/commandw/sendspin-metadata.sh
     ExecStopPost=/var/local/www/commandw/sendspin-spspost.sh
@@ -1518,6 +1522,7 @@ INSERT OR IGNORE INTO cfg_sendspin (param, value) VALUES ('audio_codec', 'flac')
 INSERT OR IGNORE INTO cfg_sendspin (param, value) VALUES ('audio_rate', '48000');
 INSERT OR IGNORE INTO cfg_sendspin (param, value) VALUES ('audio_depth', '16');
 INSERT OR IGNORE INTO cfg_sendspin (param, value) VALUES ('log_level', 'INFO');
+INSERT OR IGNORE INTO cfg_sendspin (param, value) VALUES ('keep_device_open', '0');
 EOF
     
     # Update feat_bitmask
