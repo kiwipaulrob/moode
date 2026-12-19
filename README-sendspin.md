@@ -17,8 +17,8 @@ SendSpin is a synchronized multi-room audio receiver. This integration adds Send
 
 ## Requirements
 
-- moOde 9.x or later — fork re-merged with upstream r1037 (moOde 10.3.7, Trixie); installer verified on moOde 10.3.6 (r1036) and re-merged with every new upstream release
-- **Live-verified on moOde 10.3.6** (in-place update from 10.3.5, 2026-10-12; SendSpin upgraded 2026-10-17): installer v4.1.11 reports 19/19 components, the `sendspin` service runs enabled with the daemon holding `_audioout`, CLI **8.0.0** is pinned with the `aiosendspin>=9.1.1,<9.2` override recorded in the uv receipt, MA 2.10.6 sees `moode-sendspin` available, and a silent playback test passed with zero errors
+- moOde 9.x or later — fork re-merged with upstream r1038 (moOde 10.3.8, Trixie); verified live on moOde 10.3.7 (r1037), SendSpin verified on 10.3.6
+- **Live-verified on moOde 10.3.7** (in-place update from 10.3.6, 2026-11-08; fork re-merged to upstream r1037): installer v4.1.12 reported 16/19 after the update (stock files replaced: blank Renderers page, worker handlers and header include wiped) and  repaired it to 19/19 FULLY installed, followed by the mandatory reboot — Renderers page shows the SendSpin section, both services run, zero PHP errors since boot. Previously live-verified on 10.3.6 (in-place update from 10.3.5, 2026-10-12; SendSpin upgraded 2026-10-17): installer v4.1.11 reported 19/19, the  service ran enabled with the daemon holding , CLI **8.0.0** pinned with the  override in the uv receipt, MA 2.10.6 saw  available, and a silent playback test passed with zero errors
 - Raspberry Pi 3/4/5
 - Network connection to a SendSpin server (e.g., Music Assistant)
 - Home Assistant (optional — for metadata display via HA polling)
@@ -215,10 +215,10 @@ The `--uninstall` command finds the **most recent** backup and restores all file
 If you update moOde (via System → Check for Update), core files are replaced with stock moOde versions. Re-run the installer afterward:
 
 ```bash
-cd moode && git pull && sudo bash moode-sendspin-installer.sh
+cd moode && git pull && sudo bash moode-sendspin-installer.sh --force
 ```
 
-The installer detects partial installations (components missing after a moOde update) and reinstalls **only** the missing components — including re-patching `worker.php` and repairing the boot-time startup block. Re-running is safe and idempotent: database settings and custom files (config page, metadata overlay) survive and are never duplicated or reset.
+The installer detects partial installations (components missing after a moOde update) and reinstalls **only** the missing components — including re-patching `worker.php` and repairing the boot-time startup block. Re-running is safe and idempotent: database settings and custom files (config page, metadata overlay) survive and are never duplicated or reset. Proven 2026-11-08: the 10.3.7 update left 16/19 components and `--force` restored 19/19, followed by the mandatory reboot.
 
 ### Reboot is required
 

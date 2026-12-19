@@ -123,6 +123,7 @@
 	<!--link rel="manifest" href="/site.webmanifest"-->
 	<!-- Microsoft -->
 	<meta name="msapplication-TileColor" content="#da532c">
+    <script src="js/sendspin-display.js" defer></script>
 </head>
 
 
