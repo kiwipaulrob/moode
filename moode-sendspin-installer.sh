@@ -246,7 +246,13 @@ detect_feat_bitmask() {
     if [[ -f "$DB_PATH" ]]; then
         local bitmask
         bitmask=$(sqlite3 "$DB_PATH" "SELECT value FROM cfg_system WHERE param='feat_bitmask';" 2>/dev/null | tr -d '\n' || echo "0")
-        [[ $((bitmask & FEAT_SENDSPIN)) -ne 0 ]]
+        [[ $((bitmask & FEAT_SENDSPIN)) -ne 0 ]] || return 1
+        # On a legacy fork install (SendSpin rows present) bit 262144 must have
+        # been migrated away: upstream r1038 reads it as FEAT_SOLOIST.
+        if sqlite3 "$DB_PATH" "SELECT 1 FROM cfg_system WHERE param='sendspin_installed';" 2>/dev/null | grep -q 1; then
+            [[ $((bitmask & 262144)) -eq 0 ]] || return 1
+        fi
+        return 0
     else
         return 1
     fi
@@ -556,6 +562,24 @@ INSERT OR IGNORE INTO cfg_sendspin (param, value) VALUES ('log_level', 'INFO');
 INSERT OR IGNORE INTO cfg_sendspin (param, value) VALUES ('keep_device_open', '0');
 EOF
     
+    # Update feat_bitmask, migrating the pre-r1038 fork bit when present.
+    # Before upstream r1038 the fork used bit 262144 for FEAT_SENDSPIN; r1038
+    # assigned 262144 to FEAT_SOLOIST and the fork now uses 524288. A legacy
+    # fork install is recognised by its SendSpin-owned cfg_system rows (a
+    # native r1038 install has none): clear the old bit there, then set the new.
+    local current_bitmask legacy_fork=0
+    current_bitmask=$(sqlite3 "$DB_PATH" "SELECT value FROM cfg_system WHERE param='feat_bitmask';" 2>/dev/null | tr -d '\n' || echo "0")
+    [[ "$current_bitmask" =~ ^[0-9]+$ ]] || current_bitmask=0
+    if sqlite3 "$DB_PATH" "SELECT 1 FROM cfg_system WHERE param='sendspin_installed';" 2>/dev/null | grep -q 1; then
+        legacy_fork=1
+    fi
+    local new_bitmask=$current_bitmask
+    if [[ $legacy_fork -eq 1 && $((current_bitmask & 262144)) -ne 0 ]]; then
+        new_bitmask=$((new_bitmask & ~262144))
+        log_info "  Migrated legacy SendSpin feat bit (262144 -> ${FEAT_SENDSPIN})"
+    fi
+    new_bitmask=$((new_bitmask | FEAT_SENDSPIN))
+    sqlite3 "$DB_PATH" "UPDATE cfg_system SET value='${new_bitmask}' WHERE param='feat_bitmask';"
     record_install "database_minimal"
     log_success "Database configured (minimal)"
 }
@@ -1525,10 +1549,23 @@ INSERT OR IGNORE INTO cfg_sendspin (param, value) VALUES ('log_level', 'INFO');
 INSERT OR IGNORE INTO cfg_sendspin (param, value) VALUES ('keep_device_open', '0');
 EOF
     
-    # Update feat_bitmask
-    local current_bitmask
+    # Update feat_bitmask, migrating the pre-r1038 fork bit when present.
+    # Before upstream r1038 the fork used bit 262144 for FEAT_SENDSPIN; r1038
+    # assigned 262144 to FEAT_SOLOIST and the fork now uses 524288. A legacy
+    # fork install is recognised by its SendSpin-owned cfg_system rows (a
+    # native r1038 install has none): clear the old bit there, then set the new.
+    local current_bitmask legacy_fork=0
     current_bitmask=$(sqlite3 "$DB_PATH" "SELECT value FROM cfg_system WHERE param='feat_bitmask';" 2>/dev/null | tr -d '\n' || echo "0")
-    local new_bitmask=$((current_bitmask | FEAT_SENDSPIN))
+    [[ "$current_bitmask" =~ ^[0-9]+$ ]] || current_bitmask=0
+    if sqlite3 "$DB_PATH" "SELECT 1 FROM cfg_system WHERE param='sendspin_installed';" 2>/dev/null | grep -q 1; then
+        legacy_fork=1
+    fi
+    local new_bitmask=$current_bitmask
+    if [[ $legacy_fork -eq 1 && $((current_bitmask & 262144)) -ne 0 ]]; then
+        new_bitmask=$((new_bitmask & ~262144))
+        log_info "  Migrated legacy SendSpin feat bit (262144 -> ${FEAT_SENDSPIN})"
+    fi
+    new_bitmask=$((new_bitmask | FEAT_SENDSPIN))
     sqlite3 "$DB_PATH" "UPDATE cfg_system SET value='${new_bitmask}' WHERE param='feat_bitmask';"
     
     record_install "database_full"
@@ -1792,6 +1829,18 @@ uninstall_sendspin() {
                         local current_bitmask
                         current_bitmask=$(sqlite3 "$DB_PATH" "SELECT value FROM cfg_system WHERE param='feat_bitmask';" 2>/dev/null | tr -d '\n' || echo "0")
                         local new_bitmask=$((current_bitmask & ~FEAT_SENDSPIN))
+                # pre-r1038 fork installs also carry the legacy 262144
+                # SendSpin bit (now FEAT_SOLOIST upstream): clear it when
+                # SendSpin rows prove this was a fork install
+                if sqlite3 "$DB_PATH" "SELECT 1 FROM cfg_system WHERE param='sendspin_installed';" 2>/dev/null | grep -q 1; then
+                    new_bitmask=$((new_bitmask & ~262144))
+                fi
+                        # pre-r1038 fork installs also carry the legacy 262144
+                        # SendSpin bit (now FEAT_SOLOIST upstream): clear it when
+                        # SendSpin rows prove this was a fork install
+                        if sqlite3 "$DB_PATH" "SELECT 1 FROM cfg_system WHERE param='sendspin_installed';" 2>/dev/null | grep -q 1; then
+                            new_bitmask=$((new_bitmask & ~262144))
+                        fi
                         sqlite3 "$DB_PATH" "UPDATE cfg_system SET value='${new_bitmask}' WHERE param='feat_bitmask';" 2>/dev/null || true
                         log_success "Database cleaned"
                     fi

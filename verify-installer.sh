@@ -141,13 +141,23 @@ raise SystemExit(0 if ok else 1)
 EOF
 [ $? -eq 0 ] && PASS=$((PASS+1)) || FAIL=$((FAIL+1))
 
+echo "=== 6b. feat_bitmask legacy-bit migration (pre-r1038 fork bit 262144) ==="
+# Discriminator: legacy fork install = sendspin_installed row present.
+for spec in "490487:1:752631" "490487:0:1014775" "488439:0:1012727" "226295:1:750583" "0:0:524288"; do
+    IN=$(echo "$spec" | cut -d: -f1); LEG=$(echo "$spec" | cut -d: -f2); WANT=$(echo "$spec" | cut -d: -f3)
+    MIG=$IN
+    if [[ $LEG -eq 1 && $((MIG & 262144)) -ne 0 ]]; then MIG=$((MIG & ~262144)); fi
+    MIG=$((MIG | 524288))
+    if [[ $MIG -eq $WANT ]]; then ok "bitmask migrate in=$IN legacy=$LEG -> $MIG"; else bad "bitmask migrate in=$IN legacy=$LEG -> $MIG (want $WANT)"; fi
+done
+
 echo "=== 7. Anchor survival ==="
 grep -q "worker: RoonBridge:      ' . \$status" www/daemon/worker.php && ok "RoonBridge log anchor" || bad "RoonBridge anchor"
 grep -q "case 'rbrestart':" www/daemon/worker.php && ok "case rbrestart" || bad "rbrestart"
 grep -q "_feat_roonbridge" www/templates/ren-config.html && ok "ren-config anchor" || bad "ren-config anchor"
 grep -q "FEAT_SENDSPIN" www/inc/constants.php && grep -q "SENDSPINMETA_FILE" www/inc/constants.php && ok "constants" || bad "constants"
 grep -c "sendspinsvc\|startSendspin" www/daemon/worker.php | grep -q "^0$" && ok "repo worker clean" || bad "repo worker has sendspin"
-grep -q "sendspin-display.js" www/footer.php && ok "footer tag" || bad "footer tag"
+grep -q "sendspin-display.js" www/header.php && ! grep -q "sendspin-display.js" www/footer.php && ok "header display tag (not footer)" || bad "header display tag (not footer)"
 
 echo "=== 8. Upgrade-path regression checks (v4.1.5) ==="
 # F2: cfg_sendspin CREATE TABLE must carry UNIQUE on param so INSERT OR IGNORE
