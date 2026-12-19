@@ -14,6 +14,8 @@ const NUMBER_EXT_TAGS = 2;
 
 chkVariables($_GET, array('item'));
 chkVariables($_POST, array('path'));
+chkPath('item', $_GET['item'] ?? '');
+chkPath('path', $_POST['path'] ?? '');
 
 switch ($_GET['cmd']) {
 	case 'export_playlist':
@@ -147,14 +149,15 @@ switch ($_GET['cmd']) {
 		// sysCmd (root), matching the owner/perms convention used elsewhere here
 		$tmpFile = tempnam(sys_get_temp_dir(), 'plimport');
 		file_put_contents($tmpFile, implode("\n", $out) . "\n");
-		sysCmd('cp "' . $tmpFile . '" "' . $plFile . '"');
-		sysCmd('chmod 0777 "' . $plFile . '"');
-		sysCmd('chown root:root "' . $plFile . '"');
+		sysCmd('cp ' . escapeshellarg($tmpFile) . ' ' . escapeshellarg($plFile));
+		sysCmd('chmod 0777 ' . escapeshellarg($plFile));
+		sysCmd('chown root:root ' . escapeshellarg($plFile));
 		unlink($tmpFile);
 		echo json_encode(array('status' => 'ok', 'name' => $plName,
 			'imported' => $imported, 'remapped' => $remapped, 'dropped' => $dropped));
 		break;
 	case 'set_plcover_image':
+		chkName('name', $_POST['name']);
 		if (submitJob($_GET['cmd'], $_POST['name'] . ',' . $_POST['blob'], '', '')) {
 			echo json_encode('job submitted');
 		} else {
@@ -164,6 +167,7 @@ switch ($_GET['cmd']) {
 	case 'new_playlist':
 	case 'upd_playlist':
 		$plName = html_entity_decode($_POST['path']['name']);
+		chkName('name', $plName);
 
 		// Get metadata (may not exist so defaults will be returned)
 		$plMeta = getPlaylistMetadata($plName);
@@ -178,6 +182,7 @@ switch ($_GET['cmd']) {
 		// DEBUG:
 		//workerLog("playlist.php: add_to_playlist\n" . print_r($_POST, true));
 		$plName = html_entity_decode($_POST['path']['playlist']);
+		chkName('playlist', $plName);
 
 		// Get metadata (may not exist so defaults will be returned)
 		$plMeta = getPlaylistMetadata($plName);
@@ -192,9 +197,9 @@ switch ($_GET['cmd']) {
 		// File may not exist yet (User enters new playlist name)
 		$plFile = MPD_PLAYLIST_ROOT . $plName . '.m3u';
 		if (!file_exists($plFile)) {
-			sysCmd('touch "' . $plFile . '"');
-			sysCmd('chmod 0777 "' . $plFile . '"');
-			sysCmd('chown root:root "' . $plFile . '"');
+			sysCmd('touch ' . escapeshellarg($plFile));
+			sysCmd('chmod 0777 ' . escapeshellarg($plFile));
+			sysCmd('chown root:root ' . escapeshellarg($plFile));
 		}
 
 		// Write metadata tags, contents and cover image
@@ -203,11 +208,14 @@ switch ($_GET['cmd']) {
 		putPlaylistCover($plName);
 		break;
 	case 'del_playlist':
-		sysCmd('rm "' . MPD_PLAYLIST_ROOT . html_entity_decode($_POST['path']) . '.m3u"');
-		sysCmd('rm "' . PLAYLIST_COVERS_ROOT . html_entity_decode($_POST['path']) . '.jpg"');
+		$plName = html_entity_decode($_POST['path']);
+		chkName('path', $plName);
+		sysCmd('rm ' . escapeshellarg(MPD_PLAYLIST_ROOT . $plName . '.m3u'));
+		sysCmd('rm ' . escapeshellarg(PLAYLIST_COVERS_ROOT . $plName . '.jpg'));
 		break;
 	case 'save_queue_to_playlist':
 		$plName = html_entity_decode($_GET['name']);
+		chkName('name', $plName);
 		$plFile = MPD_PLAYLIST_ROOT . $plName . '.m3u';
 		$sock = getMpdSock('command/playlist.php');
 
@@ -219,8 +227,8 @@ switch ($_GET['cmd']) {
 		$resp = readMpdResp($sock);
 		sendMpdCmd($sock, 'save "' . $plName . '"');
 		echo json_encode(readMpdResp($sock));
-		sysCmd('chmod 0777 "' . $plFile . '"');
-		sysCmd('chown root:root "' . $plFile . '"');
+		sysCmd('chmod 0777 ' . escapeshellarg($plFile));
+		sysCmd('chown root:root ' . escapeshellarg($plFile));
 
 		// Get playlist items
 		if (false === ($plItems = file($plFile, FILE_IGNORE_NEW_LINES))) {
@@ -237,6 +245,7 @@ switch ($_GET['cmd']) {
 		break;
 	case 'set_favorites_name':
 		$plName = html_entity_decode($_GET['name']);
+		chkName('name', $plName);
 		$plFile = MPD_PLAYLIST_ROOT . $plName . '.m3u';
 
 		// Get metadata (may not exist so defaults will be returned)
@@ -244,9 +253,9 @@ switch ($_GET['cmd']) {
 
 		// Create empty playlist if it doesn't exists
 		if (!file_exists($plFile)) {
-			sysCmd('touch "' . $plFile . '"');
-			sysCmd('chmod 0777 "' . $plFile . '"');
-			sysCmd('chown root:root "' . $plFile . '"');
+			sysCmd('touch ' . escapeshellarg($plFile));
+			sysCmd('chmod 0777 ' . escapeshellarg($plFile));
+			sysCmd('chown root:root ' . escapeshellarg($plFile));
 		}
 
 		// Write metadata tags and cover image
@@ -269,9 +278,9 @@ switch ($_GET['cmd']) {
 
 			// Create playlist if it doesn't exist
 			if (!file_exists($plFile)) {
-				sysCmd('touch "' . $plFile . '"');
-				sysCmd('chmod 0777 "' . $plFile . '"');
-				sysCmd('chown root:root "' . $plFile . '"');
+				sysCmd('touch ' . escapeshellarg($plFile));
+				sysCmd('chmod 0777 ' . escapeshellarg($plFile));
+				sysCmd('chown root:root ' . escapeshellarg($plFile));
 			}
 
 			// Write metadata tags and cover image
@@ -279,9 +288,9 @@ switch ($_GET['cmd']) {
 			putPlaylistCover($plName);
 
 			// Append item (prevent adding duplicate)
-			$result = sysCmd('fgrep "' . $_GET['item'] . '" "' . $plFile . '"');
+			$result = sysCmd('fgrep ' . escapeshellarg($_GET['item']) . ' ' . escapeshellarg($plFile));
 			if (empty($result[0])) {
-				sysCmd('echo "' . $_GET['item'] . '" >> "' . $plFile . '"');
+				sysCmd('echo ' . escapeshellarg($_GET['item']) . ' >> ' . escapeshellarg($plFile));
 			}
 
 			// NOTE: currently only radio stations have a favorites tag
@@ -379,7 +388,7 @@ function getPlaylistContents($plName) {
 							($tags['Artist'] ? $tags['Artist'] : 'Unknown artist');
 					$extinfTitle = null;
 				}
-				array_push($items, array('name' => $name, 'path' => $item, 'line2' => $line2));
+				array_push($items, array('name' => htmlEsc($name), 'path' => $item, 'line2' => htmlEsc($line2)));
 			}
 		}
 	}
@@ -428,8 +437,8 @@ function putPlaylistContents($plName, $plMeta, $plItems, $appendFlag = 0) {
 	if (false == (file_put_contents($plFile, $contents, $appendFlag))) {
 		workerLog('putPlaylistContents(): File write failed on ' . $plFile);
 	} else {
-		sysCmd('chmod 0777 "' . $plFile . '"');
-		sysCmd('chown root:root "' . $plFile . '"');
+		sysCmd('chmod 0777 ' . escapeshellarg($plFile));
+		sysCmd('chown root:root ' . escapeshellarg($plFile));
 	}
 }
 // Create/update playlist metadata
@@ -459,12 +468,12 @@ function putPlaylistCover($plName) {
 	sleep(3); // Allow time for set_plcover_image job to create __tmp__ image file
 
 	if (file_exists($plTmpImage)) {
-		sysCmd('mv "' . $plTmpImage . '" "' . $plCoverImage . '"');
-		sysCmd('sed -i s/#EXTIMG:default/#EXTIMG:local/ "' . MPD_PLAYLIST_ROOT . $plName . '.m3u"');
+		sysCmd('mv ' . escapeshellarg($plTmpImage) . ' ' . escapeshellarg($plCoverImage));
+		sysCmd('sed -i s/#EXTIMG:default/#EXTIMG:local/ ' . escapeshellarg(MPD_PLAYLIST_ROOT . $plName . '.m3u'));
 	} else if (!file_exists($plCoverImage)) {
-		sysCmd('cp "' . $defaultImage . '" "' . $plCoverImage . '"');
+		sysCmd('cp ' . escapeshellarg($defaultImage) . ' ' . escapeshellarg($plCoverImage));
 		// Change tag value to 'default' so renderPlaylistView() can detect that its a default image
-		sysCmd('sed -i s/#EXTIMG:local/#EXTIMG:default/ "' . MPD_PLAYLIST_ROOT . $plName . '.m3u"');
+		sysCmd('sed -i s/#EXTIMG:local/#EXTIMG:default/ ' . escapeshellarg(MPD_PLAYLIST_ROOT . $plName . '.m3u'));
 	}
 
 	sendFECmd('set_cover_image0'); // Hide spinner
@@ -484,12 +493,12 @@ function markItemAsFavorite($item) {
 	// NOTE: http could also be a UPnP file but no good way to tell
 	if (substr($item, 0, 4) == 'http') {
 		$dbh = sqlConnect();
-		$result = sqlQuery("SELECT name FROM cfg_radio WHERE station='" . $item . "'", $dbh);
+		$result = sqlQuery("SELECT name FROM cfg_radio WHERE station='" . SQLite3::escapeString($item) . "'", $dbh);
 		if ($result === true) {
 			// Query execution succeeded but no match found
 			$msg = 'markItemAsFavorite(): Not in cfg_radio:' . $item;
 		} else {
-			$result = sqlQuery("UPDATE cfg_radio SET type='f' WHERE station='" . $item . "'", $dbh);
+			$result = sqlQuery("UPDATE cfg_radio SET type='f' WHERE station='" . SQLite3::escapeString($item) . "'", $dbh);
 			$msg = 'markItemAsFavorite(): Updated: ' . $item;
 		}
 	} else {

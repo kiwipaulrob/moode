@@ -22,6 +22,8 @@ const LIBRESPOT_LOG = '/var/log/moode_librespot.log';
 const SPOTEVENT_LOG = '/var/log/moode_spotevent.log';
 const PIBUZ_LOG = '/var/log/moode_pibuz.log';
 const QBZEVENT_LOG = '/var/log/moode_qbzevent.log';
+const SOLOIST_LOG = '/var/log/moode_soloist.log';
+const SOLEVENT_LOG = '/var/log/moode_solevent.log';
 const SLPOWER_LOG = '/var/log/moode_slpower.log';
 // MPD
 const MPD_RESPONSE_ERR = 'ACK';
@@ -50,12 +52,32 @@ const RADIOBROWSER_CACHE_TTL = 1800; // Search results (30 min)
 const RADIOBROWSER_CACHE_TTL_STATIC = 43200; // Countries/genres/topclick (12 hr)
 const RADIOBROWSER_RECENT_MAX = 50;
 const RADIOBROWSER_LIMIT = 28; // Fixed search/page size
-// AirPlay, Qobuz Connect, Spotify Connect and Bluetooth
+// AirPlay, Qobuz Connect, Spotify Connect, Spotify Soloist and Bluetooth
 const APLMETA_CACHE_FILE = '/var/local/www/aplmeta.json';
 const QBZMETA_CACHE_FILE = '/var/local/www/qbzmeta.json';
 const SPOTMETA_CACHE_FILE = '/var/local/www/spotmeta.json';
 const SENDSPINMETA_FILE = '/var/local/www/sendspinmeta.txt';
+const SOLMETA_CACHE_FILE = '/var/local/www/solmeta.json';
 const BTMETA_CACHE_FILE = '/var/local/www/btmeta.json';
+// Squeezelite metadata and source volume state, written by source_ctl.py watch
+const SLMETA_CACHE_FILE = '/var/local/www/slmeta.json';
+const RENDVOL_CACHE_FILE = '/var/local/www/rendvol.json';
+// Commands to the source, run by source_ctl.py watch
+const SOURCE_CTL_SOCKET = '/run/source_ctl.sock';
+// Active source flags and their REST API source name, in the order getActiveRenderer() picks one when several are set
+const SOURCE_FLAGS = array('inpactive' => 'input', 'btactive' => 'bluetooth', 'aplactive' => 'airplay',
+	'spotactive' => 'spotify', 'solactive' => 'soloist', 'qbzactive' => 'qobuz', 'rbactive' => 'roonbridge',
+	'paactive' => 'plexamp', 'slactive' => 'squeezelite');
+// Sources whose volume and transport source_ctl.py controls
+const CONTROLLABLE_SOURCES = array('bluetooth', 'airplay', 'qobuz', 'squeezelite', 'soloist');
+// Spotify Soloist
+const SOLOIST_BIN = '/usr/local/bin/soloist';
+const SOLOIST_KEY_FILE = '/var/local/www/soloist.key';
+const SOLOIST_DATA_DIR = '/var/local/www/soloist_data';
+const SOLOIST_CACHE_DIR = '/var/local/www/soloist_cache';
+const SOLOIST_RUNTIME_DIR = '/run/soloist';
+const SOLOIST_WS = '127.0.0.1:0'; // Port chosen by the OS, read from <data dir>/ws.port by soloist ctl
+const SOLOIST_BUILD_LIFETIME = 90; // Days
 const ITUNES_API_BASE_URL = 'https://itunes.apple.com/search';
 // SQLite
 const SQLDB = 'sqlite:/var/local/www/db/moode-sqlite3.db';
@@ -132,9 +154,15 @@ const PEPPY_SPECTRUM_OPT_DIR = '/opt/peppyspectrum';
 // here and PeppyMeter (volume.gain.db.source) scales its needles by 10^(dB/20). /tmp,
 // alongside the existing /tmp/peppymeter FIFO.
 const PEPPY_GAIN_DB_FILE = '/tmp/peppy_gain_db';
-// Seconds before retrying the ALSA monitor after the card goes away (DAC unplugged)
+// Seconds before reopening a monitor that went away (DAC unplugged, MPD restarted)
 const PEPPY_GAIN_MON_RETRY = 5;
 const PEPPY_GAIN_MON_LOG = '/tmp/moode_peppy_gain.log';
+// Volume readout source (volume.text.source): peppy-gain.php writes the volume reported by
+// the REST API get_volume, or -- when muted
+const PEPPY_VOLUME_FILE = '/tmp/peppy_volume';
+// Text readout source (text.source): peppy-gain.php writes the peppy_text template filled
+// with the metadata of the active source
+const PEPPY_TEXT_FILE = '/tmp/peppy_text';
 // Peppy touch monitor
 const TOUCHMON_LOG = '/tmp/moode_touchmon.log';
 const TOUCHMON_TIMEOUT_DEFAULT = 15;
@@ -145,7 +173,7 @@ const NOTIFY_TITLE_ALERT = '<i class="fa fa-solid fa-sharp fa-circle-xmark" styl
 const NOTIFY_TITLE_ERROR = '<i class="fa fa-solid fa-sharp fa-do-not-enter" style="color:#e74c3c;"></i> Error';
 const NOTIFY_TITLE_WELCOME = '<i class="fa fa-solid fa-sharp fa-circle-check" style="color:#27ae60;"></i> Welcome!';
 const NOTIFY_DURATION_SHORT = 2; // Seconds
-const NOTIFY_DURATION_DEFAULT = 5;
+const NOTIFY_DURATION_DEFAULT = 4;
 const NOTIFY_DURATION_MEDIUM = 10;
 const NOTIFY_DURATION_LONG = 30;
 const NOTIFY_DURATION_INFINITE = 8640000; // 100 days
@@ -164,7 +192,9 @@ const NAME_BLUETOOTH = 'Bluetooth Controller';
 const NAME_BLUETOOTH_PAIRING_AGENT = 'Pairing Agent';
 const NAME_SPOTIFY = 'Spotify Connect';
 const NAME_QOBUZ = 'Qobuz Connect';
+const NAME_SOLOIST = 'Spotify Soloist';
 const NAME_SQUEEZELITE = 'Squeezelite';
+const NAME_MQTT = 'MQTT';
 const NAME_UPNP = 'UPnP';
 const NAME_DLNA = 'DLNA';
 const NAME_PLEXAMP = 'Plexamp';
@@ -213,7 +243,6 @@ const CFG_FORCE_EEPROM_READ = 'force_eeprom_read=0';
 const CFG_HDMI_ENABLE_4KP60 = 'hdmi_enable_4kp60';
 const CFG_PCI_EXPRESS = 'pciex1';
 const CFG_PCI_EXPRESS_GEN3 = 'pciex1_gen=3';
-const CFG_PI_AUDIO_DRIVER = 'vc4-kms-v3d';
 const CFG_DISABLE_BT = 'disable-bt';
 const CFG_DISABLE_WIFI = 'disable-wifi';
 const CFG_DISPLAY_AUTODETECT = 'display_auto_detect=1';
@@ -221,32 +250,34 @@ const CFG_PITOUCH_INVERTXY = 'vc4-kms-dsi-7inch,invx,invy';
 const CFG_EXTERNAL_ANTENNA = 'dtparam=ant2';
 // Boot cmdline.txt managed params
 const CFG_PITOUCH_ROTATE_180 = 'video=DSI-1:800x480@60,rotate=180';
+const CFG_PI_HEADPHONE_JACK_ENABLE = 'snd_bcm2835.enable_headphones=1';
 
 // Features availability bitmask
 // NOTE: Updates must also be made to matching code blocks in playerlib.js, sysinfo.sh, moodeutl, and footer.php
 // moodeutl -q "SELECT value FROM cfg_system WHERE param='feat_bitmask'"
-// moodeutl -q "UPDATE cfg_system SET value='228343' WHERE param='feat_bitmask'"
+// moodeutl -q "UPDATE cfg_system SET value='1012727' WHERE param='feat_bitmask'"
 const FEAT_HTTPS        = 1;		// y HTTPS mode
 const FEAT_AIRPLAY      = 2;		// y AirPlay renderer
 const FEAT_MINIDLNA     = 4;		// y DLNA server
 const FEAT_RECORDER     = 8; 		//   Stream recorder
 const FEAT_SQUEEZELITE  = 16;		// y Squeezelite renderer
 const FEAT_UPMPDCLI     = 32;		// y UPnP client for MPD
-const FEAT_QOBUZ        = 64;   	// n Qobuz Connect renderer
+const FEAT_QOBUZ        = 64;   	// y Qobuz Connect renderer
 const FEAT_ROONBRIDGE   = 128;		// y RoonBridge renderer
 const FEAT_LOCALDISPLAY = 256;		// y Local display
 const FEAT_INPSOURCE    = 512;		// y Input source select
 const FEAT_UPNPSYNC     = 1024;		//   UPnP volume sync
-const FEAT_SPOTIFY      = 2048;		// y Spotify Connect renderer
+const FEAT_SPOTIFY      = 2048;		// n Spotify Connect renderer
 const FEAT_GPIO         = 4096;		// y GPIO button handler
 const FEAT_PLEXAMP      = 8192;		// y Plexamp renderer
 const FEAT_BLUETOOTH    = 16384;	// y Bluetooth renderer
 const FEAT_DEVTWEAKS    = 32768;	//   Developer tweaks
 const FEAT_MULTIROOM    = 65536;	// y Multiroom audio
 const FEAT_PEPPYDISPLAY = 131072;	// y Peppy display
-const FEAT_SENDSPIN      = 262144;	// x SendSpin multi-room audio
+const FEAT_SOLOIST      = 262144;	// y Spotify Soloist renderer
+const FEAT_SENDSPIN      = 524288;	// x SendSpin multi-room audio (fork; next free bit after Soloist)
 //						-------
-//						  228279
+//						  1048575
 
 // Selective resampling bitmask
 const SOX_UPSAMPLE_ALL			= 3; // Upsample if source < target rate
@@ -301,6 +332,25 @@ const ALSA_OUTPUT_MODE_NAME = array('plughw' => 'Default', 'hw' => 'Direct', 'ie
 // ALSA HDMI IEC958
 const ALSA_IEC958_DEVICE = 'default:vc4hdmi';
 const ALSA_IEC958_FORMAT = 'IEC958_SUBFRAME_LE';
+
+// CamillaDSP initial volume state
+const CDSP_VOLUME_STATE_FILE = '/var/lib/cdsp/statefile.yml'; // owner = mpd:audio
+const CDSP_VOLUME_STATE_DATA = <<<EOT
+config_path: /usr/share/camilladsp/working_config.yml
+mute:
+- false
+- false
+- false
+- false
+- false
+volume:
+- -120.0
+- -6.0
+- -6.0
+- -6.0
+- -6.0
+
+EOT;
 
 // Friendly name to display in Output device field in Audio Config
 const TRX_SENDER_NAME = 'Multiroom sender';

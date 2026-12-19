@@ -17,6 +17,13 @@ const TMP_NGINX_KEY_FILE = '/tmp/moode.key';
 const TMP_SELF_SIGNED_CER_FILE = '/tmp/moode.cer';
 
 phpSession('open');
+
+// CSRF token
+$_csrf_token = htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES);
+if (!empty($_POST)) {
+	chkCsrfToken($_POST['csrf_token']);
+}
+
 $dbh = sqlConnect();
 
 chkVariables($_POST, array('fs_smb_pwd'));
@@ -207,6 +214,18 @@ if (isset($_POST['external_antenna']) && $_POST['external_antenna'] != $_SESSION
 	$_SESSION['external_antenna'] = $_POST['external_antenna'];
 	submitJob('external_antenna', $_POST['external_antenna'], NOTIFY_TITLE_INFO, NOTIFY_MSG_SYSTEM_RESTART_REQD);
 }
+if (isset($_POST['update_mqtt'])) {
+	if (isset($_POST['mqttsvc']) && $_POST['mqttsvc'] != $_SESSION['mqttsvc']) {
+		phpSession('write', 'mqttsvc', $_POST['mqttsvc']);
+		submitJob('mqttsvc');
+	}
+}
+// Turned off in the same request as the removal, so the session and the
+// database agree; a running bridge would re-add the device on reconnect
+if (isset($_POST['mqtt_remove_device'])) {
+	phpSession('write', 'mqttsvc', '0');
+	submitJob('mqtt_remove', '', NOTIFY_TITLE_INFO, NAME_MQTT . ' turned off, removing the player from the MQTT broker');
+}
 
 // FILE SHARING
 
@@ -216,8 +235,13 @@ if (isset($_POST['update_fs_smb'])) {
 		submitJob('fs_smb', $_POST['fs_smb']);
 	}
 }
+// Clear acts as Save
+if (isset($_POST['clear'])) {
+	$_POST['update_fs_smb_pwd'] = 'novalue';
+}
 if (isset($_POST['update_fs_smb_pwd'])) {
-	if (isset($_POST['fs_smb_pwd']) && $_POST['fs_smb_pwd'] != $_SESSION['fs_smb_pwd'] && $_POST['fs_smb_pwd'] != 'Password set') {
+	$_POST['fs_smb_pwd'] = secretFieldPost('fs_smb_pwd', $_POST['fs_smb_pwd']);
+	if (isset($_POST['fs_smb_pwd']) && $_POST['fs_smb_pwd'] != $_SESSION['fs_smb_pwd']) {
 		$_SESSION['fs_smb_pwd'] = $_POST['fs_smb_pwd'];
 		submitJob('fs_smb_pwd', $_POST['fs_smb_pwd']);
 	}
@@ -258,7 +282,7 @@ if (isset($_POST['update_dlna_settings'])) {
 	}
 	if (isset($update)) {
 		$notify = array('title' => NOTIFY_TITLE_INFO, 'msg' => $msg);
-		submitJob('minidlna', '"' . $currentDlnaName . '" ' . '"' . $_POST['dlnaname'] . '"', $notify['title'], $notify['msg']);
+		submitJob('minidlna', escapeshellarg($currentDlnaName) . ' ' . escapeshellarg($_POST['dlnaname']), $notify['title'], $notify['msg']);
 	}
 }
 if (isset($_POST['rebuild_dlnadb'])) {
@@ -526,18 +550,17 @@ $autoClick = " onchange=\"autoClick('#btn-set-external-antenna');\"";
 $_select['external_antenna_on']  .= "<input type=\"radio\" name=\"external_antenna\" id=\"toggle-external-antenna-1\" value=\"1\" " . (($_SESSION['external_antenna'] == 1) ? "checked=\"checked\"" : "") . $autoClick . ">\n";
 $_select['external_antenna_off'] .= "<input type=\"radio\" name=\"external_antenna\" id=\"toggle-external-antenna-2\" value=\"0\" " . (($_SESSION['external_antenna'] == 0) ? "checked=\"checked\"" : "") . $autoClick . ">\n";
 
+// MQTT
+$autoClick = " onchange=\"autoClick('#btn-set-mqtt');\"";
+$_select['mqtt_on']  .= "<input type=\"radio\" name=\"mqttsvc\" id=\"toggle-mqtt-1\" value=\"1\" " . (($_SESSION['mqttsvc'] == '1') ? "checked=\"checked\"" : "") . $autoClick . ">\n";
+$_select['mqtt_off'] .= "<input type=\"radio\" name=\"mqttsvc\" id=\"toggle-mqtt-2\" value=\"0\" " . (($_SESSION['mqttsvc'] == '0') ? "checked=\"checked\"" : "") . $autoClick . ">\n";
+
 // FILE SHARING
 
 $autoClick = " onchange=\"autoClick('#btn-set-fs-smb');\"";
 $_select['fs_smb_on']  .= "<input type=\"radio\" name=\"fs_smb\" id=\"toggle-fs-smb-1\" value=\"On\" " . (($_SESSION['fs_smb'] == 'On') ? "checked=\"checked\"" : "") . $autoClick . ">\n";
 $_select['fs_smb_off'] .= "<input type=\"radio\" name=\"fs_smb\" id=\"toggle-fs-smb-2\" value=\"Off\" " . (($_SESSION['fs_smb'] == 'Off') ? "checked=\"checked\"" : "") . $autoClick . ">\n";
-if (empty($_SESSION['fs_smb_pwd'])) {
-	$_select['fs_smb_pwd'] = '';
-	$_pwd_input_format = 'password';
-} else {
-	$_select['fs_smb_pwd'] = 'Password set';
-	$_pwd_input_format = 'text';
-}
+list($_placeholder['fs_smb_pwd'], $_clear_hide['fs_smb_pwd']) = secretFieldView(!empty($_SESSION['fs_smb_pwd']), 'None');
 
 $autoClick = " onchange=\"autoClick('#btn-set-fs-nfs');\"";
 $_select['fs_nfs_on']  .= "<input type=\"radio\" name=\"fs_nfs\" id=\"toggle-fs-nfs-1\" value=\"On\" " . (($_SESSION['fs_nfs'] == 'On') ? "checked=\"checked\"" : "") . $autoClick . ">\n";

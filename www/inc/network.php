@@ -61,7 +61,7 @@ function cfgNetworks() {
 		if ($cfgNetwork[1]['wlansec'] == 'wpa-psk') {
 			$data .= "psk=" . $cfgNetwork[1]['wlanpsk'] . "\n";
 		} else if ($cfgNetwork[1]['wlansec'] == 'sae') {
-			$data .= "sae_password=" . $cfgNetwork[1]['wlanpwd'] . "\n";
+			$data .= "psk=" . $cfgNetwork[1]['wlanpwd'] . "\n";
 		}
 		$data .= "[ipv4]\n";
 		$data .= getIPv4AddressBlock($cfgNetwork[1]);
@@ -97,7 +97,7 @@ function cfgNetworks() {
 		if ($row['security'] == 'wpa-psk') {
 			$data .= "psk=" . $row['psk'] . "\n";
 		} else if ($row['security'] == 'sae') {
-			$data .= "sae_password=" . $row['saepwd'] . "\n";
+			$data .= "psk=" . $row['saepwd'] . "\n";
 		}
 		$data .= "[ipv4]\n";
 		// TODO: Allow static ip address
@@ -129,6 +129,7 @@ function cfgNetworks() {
 	$data .= "[wifi-security]\n";
 	$data .= "group=ccmp\n";
 	$data .= "pairwise=ccmp\n";
+	$data .= "pmf=1\n";
 	$data .= "proto=" . $_SESSION['approto'] . "\n";
 	$data .= "key-mgmt=wpa-psk\n";
 	$data .= "psk=" . $cfgNetwork[2]['wlanpsk'] . "\n";
@@ -163,7 +164,7 @@ function getIPv4AddressBlock($cfgNetwork) {
 	return $data;
 }
 function activateHotspot() {
-	$connectedSSID = trim(sysCmdStr("nmcli -f IN-USE,SSID device wifi | awk 'NR==2{print $2}'"));
+	$connectedSSID = trim(sysCmdStr("nmcli -f IN-USE,SSID device wifi | awk 'NR==2 {print $2}'"));
 	$hotspotSSID = sysCmd("cat /etc/NetworkManager/system-connections/Hotspot.nmconnection 2>&1 | awk -F\"=\" '/ssid=/ {print $2;exit;}'")[0];
 	sysCmd('nmcli c down ' . $connectedSSID);
 	sysCmd('nmcli c up ' . $hotspotSSID);
@@ -252,17 +253,16 @@ function updAvahiOptions($options) {
 
 // Return connection status
 function getConnectionStats() {
-	$ssid = trim(sysCmdStr("nmcli -f IN-USE,SSID device wifi | grep \"*\" | awk '{print $2}'"));
-	$bssid = trim(sysCmdStr("nmcli -f IN-USE,BSSID device wifi | grep \"*\" | awk '{print $2}'"));
-	$other = explode(':', sysCmd('nmcli -t -f IN-USE,CHAN,FREQ,RATE,BANDWIDTH,SIGNAL,SECURITY device wifi | grep "*"')[0]);
+	$line = sysCmd('nmcli -t -f IN-USE,SSID,BSSID,CHAN,FREQ,RATE,BANDWIDTH,SIGNAL,SECURITY device wifi list --rescan no | grep "^\*"')[0];
+	$stats = array_map('stripslashes', preg_split('/(?<!\\\\):/', $line));
 	return array(
-		'ssid' => $ssid,
-		'bssid' => $bssid,
-		'channel' => $other[1],
-		'frequency' => (substr($other[2], 0, 1) == '5' ? '5GHz' : '2.4GHz'),
-		'rate' => $other[3],
-		'bandwidth' => $other[4],
-		'signal' => $other[5],
-		'security' => $other[6]
+		'ssid' => $stats[1],
+		'bssid' => $stats[2],
+		'channel' => $stats[3],
+		'frequency' => (substr($stats[4], 0, 1) == '5' ? '5GHz' : '2.4GHz'),
+		'rate' => $stats[5],
+		'bandwidth' => $stats[6],
+		'signal' => $stats[7],
+		'security' => $stats[8]
 	);
 }

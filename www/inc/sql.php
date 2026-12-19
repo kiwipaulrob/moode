@@ -44,6 +44,7 @@ function sqlUpdate($table, $dbh, $key = '', $value) {
 	switch ($table) {
 		// Special handling
 		case 'cfg_system':
+		case 'cfg_mqtt':
 			$queryStr = "UPDATE " . $table .
 				" SET value='" . SQLite3::escapeString($value) .
 				"' WHERE param='" . SQLite3::escapeString($key) . "'";
@@ -71,7 +72,7 @@ function sqlUpdate($table, $dbh, $key = '', $value) {
 				"', address='" . SQLite3::escapeString($value['address']) .
 				"', remotedir='" . SQLite3::escapeString($value['remotedir']) .
 				"', username='" . SQLite3::escapeString($value['username']) .
-				($value['password'] == 'Password set' ? '' : "', password='" . SQLite3::escapeString($value['password'])) .
+				"', password='" . SQLite3::escapeString($value['password']) .
 				"', charset='" . SQLite3::escapeString($value['charset']) .
 				"', rsize='" . SQLite3::escapeString($value['rsize']) .
 				"', wsize='" . SQLite3::escapeString($value['wsize']) .

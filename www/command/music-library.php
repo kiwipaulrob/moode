@@ -14,7 +14,7 @@ $sock = getMpdSock('command/music-library.php');
 phpSession('open_ro');
 
 chkVariables($_GET, array('path', 'query', 'tagname'));
-chkVariables($_POST, array('name'));
+chkVariables($_POST);
 
 switch ($_GET['cmd']) {
 	case 'update_library':
@@ -63,7 +63,7 @@ switch ($_GET['cmd']) {
 		echo file_get_contents(LIBSEARCH_BASE . $_POST['name'] . '.json');
 		break;
 	case 'delete_saved_search':
-		sysCmd('rm "' . LIBSEARCH_BASE . $_POST['name'] . '.json"');
+		sysCmd('rm ' . escapeshellarg(LIBSEARCH_BASE . $_POST['name'] . '.json'));
 		break;
 	case 'clear_active_search':
 		phpSession('open');

@@ -41,7 +41,7 @@ SYSTEMD_DIR="/etc/systemd/system"
 DB_PATH="/var/local/www/db/moode-sqlite3.db"
 
 # Feature bitmask for SendSpin
-FEAT_SENDSPIN=262144
+FEAT_SENDSPIN=524288
 
 # Installation modes
 INSTALL_MODE="full"  # "minimal" or "full"
@@ -573,7 +573,7 @@ install_constants_php() {
         backup_file "$target" "constants.php"
 
         # Add FEAT_SENDSPIN after FEAT_PEPPYDISPLAY
-        sed -i '/const FEAT_PEPPYDISPLAY/a const FEAT_SENDSPIN      = 262144;' "$target" 2>/dev/null || true
+        sed -i '/const FEAT_SOLOIST/a const FEAT_SENDSPIN      = 524288;' "$target" 2>/dev/null || true
     else
         log_warn "FEAT_SENDSPIN already exists in constants.php"
     fi
@@ -830,7 +830,7 @@ install_playerlib_js() {
     backup_file "$target" "$js_name"
     
     # Add FEAT_SENDSPIN after FEAT_PEPPYDISPLAY
-    sed -i "/FEAT_PEPPYDISPLAY/a const FEAT_SENDSPIN      = 262144; // x SendSpin multi-room audio" "$target" 2>/dev/null || true
+    sed -i "/FEAT_SOLOIST/a const FEAT_SENDSPIN      = 524288; // x SendSpin multi-room audio" "$target" 2>/dev/null || true
     
     if grep -q "FEAT_SENDSPIN" "$target"; then
         record_install "playerlib_js"
@@ -1528,7 +1528,7 @@ EOF
     # Update feat_bitmask
     local current_bitmask
     current_bitmask=$(sqlite3 "$DB_PATH" "SELECT value FROM cfg_system WHERE param='feat_bitmask';" 2>/dev/null | tr -d '\n' || echo "0")
-    local new_bitmask=$((current_bitmask | 262144))
+    local new_bitmask=$((current_bitmask | FEAT_SENDSPIN))
     sqlite3 "$DB_PATH" "UPDATE cfg_system SET value='${new_bitmask}' WHERE param='feat_bitmask';"
     
     record_install "database_full"
@@ -1791,7 +1791,7 @@ uninstall_sendspin() {
                         # Remove feat_bitmask bit
                         local current_bitmask
                         current_bitmask=$(sqlite3 "$DB_PATH" "SELECT value FROM cfg_system WHERE param='feat_bitmask';" 2>/dev/null | tr -d '\n' || echo "0")
-                        local new_bitmask=$((current_bitmask & ~262144))
+                        local new_bitmask=$((current_bitmask & ~FEAT_SENDSPIN))
                         sqlite3 "$DB_PATH" "UPDATE cfg_system SET value='${new_bitmask}' WHERE param='feat_bitmask';" 2>/dev/null || true
                         log_success "Database cleaned"
                     fi
@@ -1851,7 +1851,7 @@ uninstall_sendspin() {
                 # Remove feat_bitmask bit
                 local current_bitmask
                 current_bitmask=$(sqlite3 "$DB_PATH" "SELECT value FROM cfg_system WHERE param='feat_bitmask';" 2>/dev/null | tr -d '\n' || echo "0")
-                local new_bitmask=$((current_bitmask & ~262144))
+                local new_bitmask=$((current_bitmask & ~FEAT_SENDSPIN))
                 sqlite3 "$DB_PATH" "UPDATE cfg_system SET value='${new_bitmask}' WHERE param='feat_bitmask';" 2>/dev/null || true
                 log_success "Database cleaned"
             fi

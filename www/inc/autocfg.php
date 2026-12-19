@@ -109,6 +109,7 @@ function autoConfigSettings() {
 		['requires' => ['airplayname'], 'handler' => 'setSessVarSql'],
 		['requires' => ['spotifyname'], 'handler' => 'setSessVarSql'],
 		['requires' => ['qobuzname'], 'handler' => 'setSessVarSql'],
+		['requires' => ['soloistname'], 'handler' => 'setSessVarSql'],
 		['requires' => ['squeezelitename'], 'handler' => function($values) {
 			$dbh = sqlConnect();
 			$currentName= sqlQuery("select value from cfg_sl where param='PLAYERNAME'", $dbh)[0]['value'];
@@ -131,11 +132,6 @@ function autoConfigSettings() {
 		['requires' => ['cpugov'], 'handler' => function($values) {
 			phpSession('write', 'cpugov', $values['cpugov']);
 			sysCmd('sh -c ' . "'" . 'echo "' . $values['cpugov'] . '" | tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor' . "'");
-		}],
-		['requires' => ['pi_audio_driver'], 'handler' => function($values) {
-			$_SESSION['pi_audio_driver'] = $values['pi_audio_driver'];
-			$value = $values['pi_audio_driver'] == PI_VC4_KMS_V3D ? '' : '#';
-			updBootConfigTxt('upd_pi_audio_driver', $value);
 		}],
 		['requires' => ['pci_express'], 'handler' => function($values) {
 			$_SESSION['pci_express'] = $values['pci_express'];
@@ -185,6 +181,19 @@ function autoConfigSettings() {
 			$_SESSION['external_antenna'] = $values['external_antenna'];
 			$value = $values['external_antenna'] == '0' ? '#' : '';
 			updBootConfigTxt('upd_external_antenna', $value);
+		}],
+		['requires' => ['mqttsvc'], 'handler' => 'setSessVarSql'],
+		'MQTT',
+		['requires' => ['mqtt_host', 'mqtt_port', 'mqtt_username', 'mqtt_password', 'mqtt_tls',
+			'mqtt_tls_server_name', 'mqtt_instance', 'mqtt_friendly_name', 'mqtt_topic_prefix',
+			'mqtt_discovery_prefix', 'mqtt_poll_interval', 'mqtt_audio_off_delay', 'mqtt_volume_step'],
+			'handler' => function($values) {
+				$dbh = sqlConnect();
+				foreach ($values as $key => $value) {
+					sqlUpdate('cfg_mqtt', $dbh, str_replace('mqtt_', '', $key), $value);
+				}
+			}, 'custom_write' => function($values) {
+				return getCfgTableParams('cfg_mqtt', $values, 'mqtt_');
 		}],
 		//
 		// File sharing
@@ -451,8 +460,16 @@ function autoConfigSettings() {
 			phpSession('write', 'spotifysvc', $value);
 		}],
 		['requires' => ['rsmafterspot'], 'handler' => 'setSessVarSql'],
-		['requires' => ['qobuzsvc'], 'handler' => 'setSessVarSql'],
+		['requires' => ['qobuzsvc'], 'handler' => function($values) {
+			$value = isQobuzInstalled() === true ? $values['qobuzsvc'] : '0';
+			phpSession('write', 'qobuzsvc', $value);
+		}],
 		['requires' => ['rsmafterqbz'], 'handler' => 'setSessVarSql'],
+		['requires' => ['soloistsvc'], 'handler' => function($values) {
+			$value = isSoloistInstalled() === true ? $values['soloistsvc'] : '0';
+			phpSession('write', 'soloistsvc', $value);
+		}],
+		['requires' => ['rsmaftersol'], 'handler' => 'setSessVarSql'],
 		['requires' => ['slsvc'], 'handler' => 'setSessVarSql'],
 		['requires' => ['rsmaftersl'], 'handler' => 'setSessVarSql'],
 		['requires' => ['pasvc'], 'handler' => 'setSessVarSql'],
@@ -533,6 +550,15 @@ function autoConfigSettings() {
 			}, 'custom_write' => function($values) {
 				return getCfgTableParams('cfg_qobuz', $values, 'qobuz_');
 		}],
+		'Spotify Soloist',
+		['requires' => ['soloist_initial_volume'],
+			'optionals' => ['soloist_normalization'],
+			'handler' => function($values, $optionals) {
+				$mergedValues = array_merge($values, $optionals);
+				setCfgTableParams('cfg_soloist', $mergedValues, 'soloist_');
+			}, 'custom_write' => function($values) {
+				return getCfgTableParams('cfg_soloist', $values, 'soloist_');
+		}],
 		'Squeezelite',
 		['requires' => ['squeezelite_PLAYERNAME', 'squeezelite_AUDIODEVICE', 'squeezelite_ALSAPARAMS', 'squeezelite_OUTPUTBUFFERS',
 			'squeezelite_TASKPRIORITY', 'squeezelite_CODECS', 'squeezelite_OTHEROPTIONS'],
@@ -602,6 +628,7 @@ function autoConfigSettings() {
 		['requires' => ['extra_tags'], 'handler' => 'setSessVarSql'],
 		['requires' => ['search_site'], 'handler' => 'setSessVarSql'],
 		['requires' => ['playhist'], 'handler' => 'setSessVarSql'],
+		['requires' => ['renderer_controls'], 'handler' => 'setSessVarSql'],
 		'Cover Art',
 		['requires' => ['library_covsearchpri'], 'handler' => 'setSessVarSql'],
 		['requires' => ['library_thmgen_scan'], 'handler' => 'setSessVarSql'],
@@ -689,8 +716,10 @@ function autoConfigSettings() {
 		}],
 		'Peppy meters',
 		['requires' => ['screen_width', 'screen_height', 'random_interval', 'meter_folder', 'meter_name',
-		'meter_normalization', 'frame_rate', 'polling_interval', 'smooth_buffer_size'], 'handler' => function($values) {
-			putPeppyConfig($values);
+		'meter_normalization', 'frame_rate', 'polling_interval', 'smooth_buffer_size'],
+		'optionals' => ['meter_curve'],
+		'handler' => function($values, $optionals) {
+			putPeppyConfig(array_merge($values, $optionals));
 		}, 'custom_write' => function($values) {
 			$configMeter = getPeppyConfig('meter');
 			$str .= sprintf("%s = \"%s\"\n", 'screen_width', $configMeter['screen.width']);
@@ -699,6 +728,7 @@ function autoConfigSettings() {
 			$str .= sprintf("%s = \"%s\"\n", 'meter_folder', $configMeter['meter.folder']);
 			$str .= sprintf("%s = \"%s\"\n", 'meter_name', $configMeter['meter']);
 			$str .= sprintf("%s = \"%s\"\n", 'meter_normalization', $configMeter['volume.max.in.pipe']);
+			$str .= sprintf("%s = \"%s\"\n", 'meter_curve', $configMeter['volume.curve']);
 			$str .= sprintf("%s = \"%s\"\n", 'frame_rate', $configMeter['frame.rate']);
 			$str .= sprintf("%s = \"%s\"\n", 'polling_interval', $configMeter['polling.interval']);
 			$str .= sprintf("%s = \"%s\"\n", 'smooth_buffer_size', $configMeter['smooth.buffer.size']);
@@ -727,7 +757,7 @@ function autoConfigSettings() {
 				);
 			}
 		}],
-		['requires' => ['hdmi_cec'], 'handler' => 'setSessVarOnly'],
+		['requires' => ['hdmi_cec'], 'handler' => 'setSessVarSql'],
 		['requires' => ['hdmi_cec_ver'], 'handler' => 'setSessVarOnly'],
 		['requires' => ['hdmi_enable_4kp60'], 'handler' => function($values) {
 			$_SESSION['hdmi_enable_4kp60'] = $values['hdmi_enable_4kp60'];

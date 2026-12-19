@@ -11,6 +11,12 @@ require_once __DIR__ . '/inc/sql.php';
 
 phpSession('open');
 
+// CSRF token
+$_csrf_token = htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES);
+if (!empty($_POST)) {
+	chkCsrfToken($_POST['csrf_token']);
+}
+
 if (isset($_POST['save']) && $_POST['save'] == '1') {
 	if (empty($_POST['settings']['screen_width']) || empty($_POST['settings']['screen_height'])) {
 		// Validation check
@@ -19,6 +25,13 @@ if (isset($_POST['save']) && $_POST['save'] == '1') {
 	} else {
 		// Update settings
 		putPeppyConfig($_POST['settings']);
+		$peppyText = trim($_POST['settings']['peppy_text']);
+		if ($peppyText != $_SESSION['peppy_text']) {
+			phpSession('write', 'peppy_text', $peppyText);
+			if ($peppyText != '') {
+				phpSession('write', 'extmeta', '1'); // Turn on external metadata generation
+			}
+		}
 		if ($_SESSION['peppy_display'] == '1') {
 			$notify = array('title' => NOTIFY_TITLE_INFO, 'msg' => NAME_PEPPYDISPLAY . NOTIFY_MSG_SVC_RESTARTED);
 			submitJob('peppy_display_restart', '', $notify['title'], $notify['msg']);
@@ -51,6 +64,7 @@ foreach($folders as $folderPath) {
 $_meter_list = getPeppyFolderContents('meter', $configMeter['meter.folder']);
 $_select['meter_name'] = $configMeter['meter'];
 $_select['meter_normalization'] = $configMeter['volume.max.in.pipe'];
+$_select['meter_curve'] = $configMeter['volume.curve'];
 $_select['frame_rate'] .= "<option value=\"30\" " . (($configMeter['frame.rate'] == '30') ? "selected" : "") . ">30 (Default)</option>\n";
 $_select['frame_rate'] .= "<option value=\"60\" " . (($configMeter['frame.rate'] == '60') ? "selected" : "") . ">60</option>\n";
 $_select['polling_interval'] .= "<option value=\"0.05\" " . (($configMeter['polling.interval'] == '0.05') ? "selected" : "") . ">0.05</option>\n";
@@ -60,6 +74,9 @@ $_select['polling_interval'] .= "<option value=\"0.02\" " . (($configMeter['poll
 $_select['polling_interval'] .= "<option value=\"0.015\" " . (($configMeter['polling.interval'] == '0.015') ? "selected" : "") . ">0.015</option>\n";
 $_select['polling_interval'] .= "<option value=\"0.01\" " . (($configMeter['polling.interval'] == '0.01') ? "selected" : "") . ">0.01</option>\n";
 $_select['smooth_buffer_size'] = $configMeter['smooth.buffer.size'];
+
+// Metadata settings
+$_select['peppy_text'] = htmlspecialchars($_SESSION['peppy_text'], ENT_QUOTES);
 
 // Spectrum settings
 $folders = getPeppyFolderList('spectrum');

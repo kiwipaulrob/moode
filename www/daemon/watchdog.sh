@@ -16,43 +16,39 @@ SQLDB=/var/local/www/db/moode-sqlite3.db
 # WebUI will hang if no more workers can be spawned.
 FPM_MAX_LIMIT=60
 FPM_MIN_LIMIT=30
-
-FPM_CNT=$(pgrep -c -f "php-fpm: pool www")
-MPD_RUNNING=$(pgrep -c -x "mpd")
-AIRPLAY_RUNNING=$(pgrep -c -f "LC_ALL=C /usr/bin/shairport-sync")
-SPOTIFY_RUNNING=$(pgrep -c -x "librespot")
-QOBUZ_RUNNING=$(pgrep -c -x "pibuz")
-TRX_RX_RUNNING=$(pgrep -c -x "trx-rx")
+FPM_RETRIES=0
+FPM_RETRY_MAX=5
 
 message_log () {
 	TIME=$(date +'%Y%m%d %H%M%S')
 	echo "$TIME watchdog: $1" >> /var/log/moode.log
 }
 debug_log () {
-	TIME=$(date +'%Y%m%d %H%M%S')
 	# Comment out to suppress debug messages
-	#echo "$TIME watchdog: DEBUG: $1" >> /var/log/moode.log
+	#echo "$(date +'%Y%m%d %H%M%S') watchdog: DEBUG: $1" >> /var/log/moode.log
+	:
 }
 
 wake_display () {
-	WAKE_DISPLAY=$(sqlite3 $SQLDB "SELECT value FROM cfg_system WHERE param='wake_display'")
-	PEPPY_DISPLAY=$(sqlite3 $SQLDB "SELECT value FROM cfg_system WHERE param='peppy_display'")
-	SCN_BLANK_ACTIVE=$(sqlite3 $SQLDB "SELECT value from cfg_system WHERE param='peppy_scn_blank_active'")
-	CEC_CONTROL=$(moodeutl -d -gv hdmi_cec)
-	CEC_VERSION=$(moodeutl -d -gv hdmi_cec_ver)
+	WAKE_DISPLAY=${CFG[wake_display]}
+	LOCAL_DISPLAY=${CFG[local_display]}
+	PEPPY_DISPLAY=${CFG[peppy_display]}
+	PEPPY_SCN_BLANK_ACTIVE=${CFG[peppy_scn_blank_active]}
+	CEC_CONTROL=${CFG[hdmi_cec]}
 	if [[ $WAKE_DISPLAY = "1" ]]; then
 		debug_log "wake display: on"
 		if [[ $CEC_CONTROL = "on" ]]; then
+			CEC_VERSION=$(moodeutl -d -gv hdmi_cec_ver)
 			[[ "$CEC_VERSION" = "1.4" ]] && CEC_VER_STRING="--cec-version-1.4" || CEC_VER_STRING=""
 			debug_log "wake display: send cec-ctl --skip-info --to 0 $CEC_VER_STRING --image-view-on"
 			cec-ctl --skip-info --to 0 $CEC_VER_STRING --image-view-on
 		fi
 		export DISPLAY=:0
-		if [[ $PEPPY_DISPLAY = "1" && $SCN_BLANK_ACTIVE = "1" ]]; then
+		if [[ $PEPPY_DISPLAY = "1" && $PEPPY_SCN_BLANK_ACTIVE = "1" ]]; then
 			debug_log "wake display: set peppy_scn_blank_active 0, restart localdisplay"
 			$(sqlite3 $SQLDB "UPDATE cfg_system SET value='0' WHERE param='peppy_scn_blank_active'")
 			systemctl restart localdisplay
-		else
+		elif [[ $LOCAL_DISPLAY = "1" ]]; then
 			debug_log "wake display: send xset s reset"
 			debug_log "wake display: send dpms force on"
 			xset s reset > /dev/null 2>&1
@@ -63,16 +59,42 @@ wake_display () {
 	fi
 }
 
+# Same counts as pgrep -x <name> / pgrep -f <pattern>, from one process list
+count_procs () {
+	FPM_CNT=0; MPD_RUNNING=0; AIRPLAY_RUNNING=0; SPOTIFY_RUNNING=0; QOBUZ_RUNNING=0; SOLOIST_RUNNING=0; TRX_RX_RUNNING=0
+	while read -r COMM ARGS; do
+		case $COMM in
+			mpd) ((MPD_RUNNING++)) ;;
+			librespot) ((SPOTIFY_RUNNING++)) ;;
+			pibuz) ((QOBUZ_RUNNING++)) ;;
+			soloist) ((SOLOIST_RUNNING++)) ;;
+			trx-rx) ((TRX_RX_RUNNING++)) ;;
+		esac
+		[[ $ARGS == *"php-fpm: pool www"* ]] && ((FPM_CNT++))
+		[[ $ARGS == *"LC_ALL=C /usr/bin/shairport-sync"* ]] && ((AIRPLAY_RUNNING++))
+	done < <(ps -e -o comm=,args=)
+}
+
+count_procs
+declare -A CFG
 while true; do
+	# Settings used in this loop, one query
+	CFG=()
+	while IFS='|' read -r PARAM VALUE; do CFG[$PARAM]=$VALUE; done < <(sqlite3 $SQLDB "SELECT param, value FROM cfg_system WHERE param IN ('airplaysvc', 'spotifysvc', 'qobuzsvc', 'soloistsvc', 'multiroom_rx', 'multiroom_tx', 'local_display', 'local_display_url', 'local_display', 'peppy_display', 'wake_display', 'peppy_scn_blank_active', 'hdmi_cec')")
+
 	# PHP-FPM
-	if (( FPM_CNT > FPM_MIN_LIMIT )); then
-		#message_log "Reducing PHP-FPM worker pool to free up resources"
+	if (( FPM_CNT > FPM_MIN_LIMIT && FPM_RETRIES < FPM_RETRY_MAX)); then
+		message_log "Reducing PHP-FPM worker pool to free up resources"
 		/var/www/util/send-fecmd.php reduce_fpm_pool
+		((FPM_RETRIES++))
+	elif (( FPM_CNT <= FPM_MIN_LIMIT )); then
+		FPM_RETRIES=0
 	fi
 
-	if (( FPM_CNT > FPM_MAX_LIMIT )); then
+	if (( FPM_CNT > FPM_MAX_LIMIT || FPM_RETRIES >= FPM_RETRY_MAX )); then
 		message_log "PHP-FPM was reloaded to free up worker pool resources"
 		systemctl reload php$PHP_VER-fpm
+		FPM_RETRIES=0
 	fi
 
 	# MPD
@@ -91,7 +113,7 @@ while true; do
 	fi
 
 	# AirPlay
-	AIRPLAY_SVC=$(sqlite3 $SQLDB "SELECT value FROM cfg_system WHERE param='airplaysvc'")
+	AIRPLAY_SVC=${CFG[airplaysvc]}
 	if [[ $AIRPLAY_SVC = "1" ]]; then
 		if [[ $AIRPLAY_RUNNING == "0" ]]; then
 			counter=0
@@ -109,7 +131,7 @@ while true; do
 	fi
 
 	# Spotify Connect
-	SPOTIFY_SVC=$(sqlite3 $SQLDB "SELECT value FROM cfg_system WHERE param='spotifysvc'")
+	SPOTIFY_SVC=${CFG[spotifysvc]}
 	if [[ $SPOTIFY_SVC = "1" ]]; then
 		if [[ $SPOTIFY_RUNNING == "0" ]]; then
 			counter=0
@@ -127,7 +149,7 @@ while true; do
 	fi
 
 	# Qobuz Connect
-	QOBUZ_SVC=$(sqlite3 $SQLDB "SELECT value FROM cfg_system WHERE param='qobuzsvc'")
+	QOBUZ_SVC=${CFG[qobuzsvc]}
 	if [[ $QOBUZ_SVC = "1" ]]; then
 		if [[ $QOBUZ_RUNNING == "0" ]]; then
 			counter=0
@@ -144,8 +166,26 @@ while true; do
 		fi
 	fi
 
+	# Spotify Soloist (not started without an API key)
+	SOLOIST_SVC=${CFG[soloistsvc]}
+	if [[ $SOLOIST_SVC = "1" && -s /var/local/www/soloist.key ]]; then
+		if [[ $SOLOIST_RUNNING == "0" ]]; then
+			counter=0
+			while [ $counter -lt 3 ]; do
+				sleep 1
+				SOLOIST_RUNNING=$(pgrep -c -x "soloist")
+				if [[ $SOLOIST_RUNNING != "0" ]]; then break; fi
+				((counter++))
+			done
+			if [[ $SOLOIST_RUNNING == "0" ]]; then
+				message_log "CRITICAL ERROR: Restarted Spotify Soloist after crash detected"
+				moodeutl -R --soloist
+			fi
+		fi
+	fi
+
 	# Multiroom receiver
-	MULTIROOM_RX=$(sqlite3 $SQLDB "SELECT value FROM cfg_system WHERE param='multiroom_rx'")
+	MULTIROOM_RX=${CFG[multiroom_rx]}
 	if [[ $MULTIROOM_RX = "On" ]]; then
 		if [[ $TRX_RX_RUNNING == "0" ]]; then
 			counter=0
@@ -163,10 +203,10 @@ while true; do
 	fi
 
 	# Wake local/remote display on play
-	WEBUI_DISPLAY=$(sqlite3 $SQLDB "SELECT value FROM cfg_system WHERE param='local_display'")
-	PEPPY_DISPLAY=$(sqlite3 $SQLDB "SELECT value FROM cfg_system WHERE param='peppy_display'")
+	WEBUI_DISPLAY=${CFG[local_display]}
+	PEPPY_DISPLAY=${CFG[peppy_display]}
 	if [[ $WEBUI_DISPLAY == '1' || $PEPPY_DISPLAY == '1' ]]; then
-		MULTIROOM_TX=$(sqlite3 $SQLDB "SELECT value FROM cfg_system WHERE param='multiroom_tx'")
+		MULTIROOM_TX=${CFG[multiroom_tx]}
 		if [[ $MULTIROOM_TX = "On" ]]; then
 			# Card2 will be Loopback or Dummy depending on whether there are 1 or 2 HDMI ports
 			TX_CARD_NUM="card2"
@@ -179,7 +219,7 @@ while true; do
 			fi
 		else
 			debug_log "check wake on play"
-			WEBUI_DISPLAY_HOST=$(sqlite3 $SQLDB "SELECT value FROM cfg_system WHERE param='local_display_url'" | awk -F"/" '{print $3}')
+			WEBUI_DISPLAY_HOST=$(echo "${CFG[local_display_url]}" | awk -F"/" '{print $3}')
 			if  [[ $WEBUI_DISPLAY_HOST = "localhost" ]]; then
 				TYPE="local"
 				CARD_NUM=$(sqlite3 $SQLDB "SELECT value FROM cfg_mpd WHERE param='device'")
@@ -200,11 +240,6 @@ while true; do
 	fi
 
 	sleep $WATCHDOG_SLEEP
-	FPM_CNT=$(pgrep -c -f "php-fpm: pool www")
-	MPD_RUNNING=$(pgrep -c -x "mpd")
-	AIRPLAY_RUNNING=$(pgrep -c -f "LC_ALL=C /usr/bin/shairport-sync")
-	SPOTIFY_RUNNING=$(pgrep -c -x "librespot")
-	QOBUZ_RUNNING=$(pgrep -c -x "pibuz")
-	TRX_RX_RUNNING=$(pgrep -c -x "trx-rx")
+	count_procs
 
 done > /dev/null 2>&1 &

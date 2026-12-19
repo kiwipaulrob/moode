@@ -12,8 +12,16 @@ require_once __DIR__ . '/inc/music-library.php';
 require_once __DIR__ . '/inc/session.php';
 require_once __DIR__ . '/inc/sql.php';
 
+// If called from REST API (get_audioinfo)
+$optionArg = isset($argv[1]) ? $argv[1] : '';
+if ($optionArg == '-json') {
+	$sessionID = trim(sqlQuery("SELECT value FROM cfg_system WHERE param='sessionid'", sqlConnect())[0]['value']);
+	session_id($sessionID);
+}
+
 $sock = getMpdSock('www/audioinfo.php');
 $dbh = sqlConnect();
+
 phpSession('open_ro');
 
 // ALSA Hardware params
@@ -33,6 +41,7 @@ $btActive = ($_SESSION['audioout'] == 'Local' && strpos($result[0], 'bluealsa-ap
 $aplActive = sqlQuery("SELECT value FROM cfg_system WHERE param='aplactive'", $dbh)[0]['value'];
 $spotActive = sqlQuery("SELECT value FROM cfg_system WHERE param='spotactive'", $dbh)[0]['value'];
 $qbzActive = sqlQuery("SELECT value FROM cfg_system WHERE param='qbzactive'", $dbh)[0]['value'];
+$solActive = sqlQuery("SELECT value FROM cfg_system WHERE param='solactive'", $dbh)[0]['value'];
 $slActive = sqlQuery("SELECT value FROM cfg_system WHERE param='slactive'", $dbh)[0]['value'];
 $paActive = sqlQuery("SELECT value FROM cfg_system WHERE param='paactive'", $dbh)[0]['value'];
 $rbActive = sqlQuery("SELECT value FROM cfg_system WHERE param='rbactive'", $dbh)[0]['value'];
@@ -74,6 +83,12 @@ if ($btActive === true && $_SESSION['audioout'] == 'Local') {
 	$metadata = json_decode(file_get_contents(QBZMETA_CACHE_FILE), true);
 	$_encoded_at = $metadata['sformat'];
 	$_decoded_to = $metadata['oformat'];
+	$_decode_rate = '';
+} else if ($solActive == '1') {
+	$_file = 'Spotify stream';
+	$metadata = json_decode(file_get_contents(SOLMETA_CACHE_FILE), true);
+	$_encoded_at = $metadata['sformat'];
+	$_decoded_to = 'PCM 32 bit float 44.1 kHz, Stereo';
 	$_decode_rate = '';
 } else if ($slActive == '1') {
 	$_file = 'Squeezelite stream';
@@ -181,6 +196,8 @@ if ($btActive === true) {
 	$renderer = 'Spotify Connect &rarr; ';
 } else if ($qbzActive == '1') {
 	$renderer = 'Qobuz Connect &rarr; ';
+} else if ($solActive == '1') {
+	$renderer = 'Spotify Soloist &rarr; ';
 } else if ($slActive == '1') {
 	$renderer = 'Squeezelite &rarr; ';
 } else if ($paActive == '1') {
@@ -268,7 +285,7 @@ $alsaVol = getAlsaVolumeDb($_SESSION['amixname']);
 $cdspVol = CamillaDSP::getCDSPVol() . 'dB';
 $_volume_levels = 'Knob ' . $knobVol . ', ALSA ' . $alsaVol . ', CDSP ' . $cdspVol;
 
-if ($aplActive == '1' || $spotActive == '1' || $qbzActive == '1' || $slActive == '1' || $paActive == '1' || $rbActive == '1' ||
+if ($aplActive == '1' || $spotActive == '1' || $qbzActive == '1' || $solActive == '1' || $slActive == '1' || $paActive == '1' || $rbActive == '1' ||
 	$btActive === true || $_SESSION['audioout'] == 'Bluetooth' || $_SESSION['inpactive'] == '1') {
 	// Renderer active
 	// NOTE: Class 'off' hides the item
@@ -280,7 +297,7 @@ if ($aplActive == '1' || $spotActive == '1' || $qbzActive == '1' || $slActive ==
 	$_replaygain = 'off';
 	$_vol_normalize = 'off';
 
-	if ($aplActive == '1' || $spotActive == '1' || $qbzActive == '1') {
+	if ($aplActive == '1' || $spotActive == '1' || $qbzActive == '1' || $solActive == '1') {
 		$_peq = $_SESSION['eqfa12p'] == 'Off' ? 'off' : $_SESSION['eqfa12p'];
 		$_geq = $_SESSION['alsaequal'] == 'Off' ? 'off' : $_SESSION['alsaequal'];
         $_camilladsp = getCamillaDspConfigName($_SESSION['camilladsp']);
@@ -411,8 +428,44 @@ $_audio_formats = $_SESSION['audio_formats'];
 $_hdwr_rev = $_SESSION['hdwrrev'];
 
 closeMpdSock($sock);
-$tpl = 'audioinfo.html';
-eval('echoTemplate("' . getTemplate("templates/$tpl") . '");');
+
+// Format for REST API (get_audioinfo) or WebUI (Audio info)
+if ($optionArg == '-json') {
+	$array = array(
+		'file' => $_file,
+		'encoded_at' => $_encoded_at,
+		'decoded_to' => $_decoded_to,
+		'decode_rate' => $_decode_rate,
+		'alsa_output_format' => $_alsa_output_format,
+		'alsa_output_mode' => $_alsa_output_mode,
+		'audio_output_chain' => $_audio_output_chain,
+		'alsa_loopback' => $_alsa_loopback,
+		'resample_format' => $_resample_format,
+		'resample_quality' => $_resample_quality,
+		'selective_resample' => $_selective_resample,
+		'polarity_inv' => $_polarity_inv,
+		'crossfade' => $_crossfade,
+		'peq' => $_peq,
+		'geq' => $_geq,
+		'camilladsp' => $_camilladsp,
+		'volume_mixer' => $_volume_mixer,
+		'volume_levels' => $_volume_levels,
+		'replaygain' => $_replaygain,
+		'vol_normalize' => $_vol_normalize,
+		'chip_options' => $_chip_options,
+		'devname' => $_devname,
+		'mixer_name' => $_mixer_name,
+		'dacchip' => $_dacchip,
+		'iface' => $_iface,
+		'audio_formats' => $_audio_formats,
+		'hdwr_rev' => $_hdwr_rev
+	);
+	$array = str_replace('&rarr;', '->', $array);
+	echo json_encode($array, JSON_FORCE_OBJECT);
+} else {
+	$tpl = 'audioinfo.html';
+	eval('echoTemplate("' . getTemplate("templates/$tpl") . '");');
+}
 
 function getCamillaDspConfigName($config) {
 	$cdsp = new CamillaDsp($_SESSION['camilladsp'], $_SESSION['cardnum'], $_SESSION['camilladsp_quickconv']);

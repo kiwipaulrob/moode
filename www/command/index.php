@@ -10,6 +10,7 @@ require_once __DIR__ . '/../inc/common.php';
 require_once __DIR__ . '/../inc/mpd.php';
 require_once __DIR__ . '/../inc/multiroom.php';
 require_once __DIR__ . '/../inc/queue.php';
+require_once __DIR__ . '/../inc/renderer.php';
 require_once __DIR__ . '/../inc/session.php';
 require_once __DIR__ . '/../inc/sql.php';
 
@@ -27,6 +28,9 @@ $cmd = explode(' ', $_GET['cmd']);
 
 switch ($cmd[0]) {
 	// REST API commands
+	case 'get_audioinfo':
+		echo sysCmd('php /var/www/audioinfo.php -json')[0];
+		break;
 	case 'get_currentsong':
 		echo json_encode(parseDelimFile(file_get_contents('/var/local/www/currentsong.txt'), "="), JSON_FORCE_OBJECT);
 		break;
@@ -35,17 +39,28 @@ switch ($cmd[0]) {
 		echo json_encode(array('format' => getALSAOutputFormat()), JSON_FORCE_OBJECT);
 		break;
 	case 'get_volume':
-		$volume = sysCmd('/var/www/util/vol.sh')[0];
-		$mute = sqlQuery("SELECT value FROM cfg_system WHERE param='volmute'", $dbh)[0]['value'];
-		echo json_encode(array('volume' => $volume, 'muted' => ($mute == '0' ? 'no' : 'yes')));
+		// NOTE: when scope is 'fixed', 'volume' still reports the saved knob level, not the 0dB output level
+		echo json_encode(getVolumeState($dbh));
 		break;
 	case 'set_volume': // N | -mute | -up N | -dn N
-		$rendererActive = chkRendererActive();
-		if ($rendererActive === true) {
-			echo json_encode(array('alert' => 'Volume cannot be changed while a renderer is active'));
+		$volArgs = parseVolumeArgs(trim(getArgs($cmd, false)));
+		if ($volArgs === false) {
+			echo json_encode(array('alert' => 'Invalid volume command'));
+			break;
+		}
+		// A controllable renderer gets the command in this single call, source_ctl.py only acts if it can
+		$volState = getVolumeState($dbh, $volArgs['renderer']);
+		if ($volState['can_volume'] === false) {
+			echo json_encode(array('alert' => $volState['alert']));
+		} else if ($volArgs['renderer'] == 'mute' && $volState['can_mute'] === false) {
+			echo json_encode(array('alert' => 'Volume cannot be muted from moOde for ' . getSourceLabel($volState['source'])));
+		} else if ($volState['scope'] == 'source') {
+			// Renderer volume: no vol.sh, receivers are already at max for the session
+			echo json_encode($volState);
 		} else {
-			$volCmd = getArgs($cmd, false); // Raw args, used below for multiroom parsing
-			$result = sysCmd('/var/www/util/vol.sh' . getArgs($cmd, true));
+			$volCmd = ' ' . $volArgs['vol.sh']; // Used below for multiroom parsing
+			$currentVol = sqlQuery("SELECT value FROM cfg_system WHERE param='volknob'", $dbh)[0]['value']; // Save for Receiver
+			$result = sysCmd('/var/www/util/vol.sh ' . $volArgs['vol.sh']);
 			// Receiver(s) volume
 			_openSessionReadOnly($dbh);
 			if ($_SESSION['multiroom_tx'] == 'On') {
@@ -54,15 +69,13 @@ switch ($cmd[0]) {
 				} else if (str_contains($volCmd, '-')) {
 					$rxVolCmd = trim($volCmd); // -up N | -dn N
 				} else {
-					$volDiff = $_SESSION['volknob'] - trim($volCmd); // N
+					$volDiff = $currentVol - trim($volCmd); // N
 					$rxVolCmd = $volDiff < 0 ? '-up ' . abs($volDiff) : '-dn ' . $volDiff;
 				}
 				updReceiverVol($rxVolCmd, true); // True = Master volume change
 			}
 
-			$volume = sysCmd('/var/www/util/vol.sh')[0];
-			$mute = sqlQuery("SELECT value FROM cfg_system WHERE param='volmute'", $dbh)[0]['value'];
-			echo json_encode(array('volume' => $volume, 'muted' => ($mute == '0' ? 'no' : 'yes')));
+			echo json_encode(getVolumeState($dbh));
 		}
 		break;
 	case 'clear_queue':
@@ -73,6 +86,7 @@ switch ($cmd[0]) {
 	case 'play_item':
 	case 'play_item_next':
 		$item = trim(getArgs($cmd, false));
+		$sock = getMpdSock('command/index.php');
 
 		// Turn off auto-shuffle
 		_openSessionReadOnly($dbh);
@@ -142,18 +156,42 @@ switch ($cmd[0]) {
 		echo json_encode(array('info' => 'OK'));
 		break;
 	case 'toggle_play_pause':
+	case 'play':
+	case 'pause':
+	case 'stop':
+		if ($cmd[0] != 'toggle_play_pause' && count($cmd) > 1) {
+			// play SONGPOS, pause 0|1: MPD syntax, relayed as is
+			$sock = getMpdSock('command/index.php');
+			sendMpdCmd($sock, $_GET['cmd']);
+			echo json_encode(parseMpdRespAsJSON(readMpdResp($sock)), JSON_FORCE_OBJECT);
+			break;
+		}
+		if (isControllableRenderer(getActiveSource())) {
+			echo json_encode(rendererTransport($dbh, $cmd[0] == 'toggle_play_pause' ? 'toggle' : $cmd[0]));
+			break;
+		}
 		$sock = getMpdSock('command/index.php');
 		$status = getMpdStatus($sock);
 		$currentSong = getCurrentSong($sock);
-		if (substr($currentSong['file'], 0, 4) == 'http' && !isset($status['duration'])) {
-			// Radio station
-			$cmd = $status['state'] == 'play' ? 'stop' : 'play';
+		$play = $cmd[0] == 'toggle_play_pause' ? $status['state'] != 'play' : $cmd[0] == 'play';
+		if ($cmd[0] == 'stop') {
+			$mpdCmd = 'stop';
+		} else if ($play) {
+			$mpdCmd = 'play';
+		} else if (substr($currentSong['file'], 0, 4) == 'http' && (isset($currentSong['Name']) || !isset($status['duration']))) {
+			// Radio station: ICY Name tag, or no duration (same rule as enhanceMetadata())
+			$mpdCmd = 'stop';
 		} else {
 			// Song file
-			$cmd = $status['state'] == 'play' ? 'pause' : 'play';
+			$mpdCmd = 'pause';
 		}
-		sendMpdCmd($sock, $cmd);
-		echo json_encode(array('state' => $cmd));
+		// Already in the requested state: nothing to send
+		if ($cmd[0] == 'stop' ? $status['state'] != 'stop' : $play != ($status['state'] == 'play')) {
+			sendMpdCmd($sock, $mpdCmd);
+		} else {
+			$mpdCmd = $status['state'];
+		}
+		echo json_encode(array('state' => $mpdCmd));
 		break;
 	case 'get_cdsp_config':
 		_openSessionReadOnly($dbh);
@@ -237,13 +275,13 @@ switch ($cmd[0]) {
 		$result = sysCmd('/var/www/util/libupd-submit.php');
 		echo json_encode(array('info' => 'Library update submitted'));
 		break;
-	case 'restart_renderer': // --bluetooth | --airplay | --spotify | --qobuz | --squeezelite | --roonbridge
+	case 'restart_renderer': // --bluetooth | --airplay | --spotify | --qobuz | --soloist | --squeezelite | --roonbridge
 		$result = sysCmd('moodeutl -R' . getArgs($cmd, true));
 		echo $result[0] == 'Renderer restarted' ?
 			json_encode(array('info' => 'Renderer restart submitted')) :
 			json_encode(array('alert' => 'Missing or invalid argument'));
 		break;
-	case 'renderer_onoff': // --bluetooth | --airplay | --spotify | --qobuz | --squeezelite | --roonbridge [on|off]
+	case 'renderer_onoff': // --bluetooth | --airplay | --spotify | --qobuz | --soloist | --squeezelite | --roonbridge [on|off]
 		$result = sysCmd('moodeutl -Ro' . getArgs($cmd, true));
 		echo str_contains($result[0], 'Renderer turned') ?
 			json_encode(array('info' => 'Renderer ' . getArgs($cmd, false) . ' submitted')) :
@@ -263,6 +301,13 @@ switch ($cmd[0]) {
 		break;
 
 	// MPD commands
+	case 'next':
+	case 'previous':
+		if (isControllableRenderer(getActiveSource())) {
+			echo json_encode(rendererTransport($dbh, $cmd[0]));
+			break;
+		}
+		// Other sources: fall through to the MPD relay
 	default:
 		if (false === ($sock = openMpdSock('localhost', 6600))) {
 			workerLog('CRITICAL ERROR: command/index.php: Connection to MPD failed');
@@ -302,6 +347,18 @@ function getArgs($cmd, $shell) {
 	}
 
 	return $args;
+}
+
+// Validated set_volume args (N | -mute | -up N | -dn N) for vol.sh and source_ctl.py, false if invalid
+function parseVolumeArgs($volCmd) {
+	if (preg_match('/^-(up|dn) ([0-9]+)$/', $volCmd, $match)) {
+		return array('vol.sh' => '-' . $match[1] . ' ' . $match[2], 'renderer' => $match[1] . ' ' . $match[2]);
+	} else if (preg_match('/^[0-9]+$/', $volCmd)) {
+		return array('vol.sh' => $volCmd, 'renderer' => 'set ' . $volCmd);
+	} else if ($volCmd == '-mute') {
+		return array('vol.sh' => '-mute', 'renderer' => 'mute');
+	}
+	return false;
 }
 
 // We use these session functions instead of phpSession() because CLI based REST

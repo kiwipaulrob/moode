@@ -38,7 +38,6 @@ foreach ($result as $row) {
 // Add session-only params so they are available to autoConfigExtract()
 // System
 $currentSettings['updater_auto_check'] = $_SESSION['updater_auto_check'];
-$currentSettings['pi_audio_driver'] = $_SESSION['pi_audio_driver'];
 $currentSettings['pci_express'] = $_SESSION['pci_express'];
 $currentSettings['fan_temp0'] = $_SESSION['fan_temp0'];
 $currentSettings['log2ram'] = $_SESSION['log2ram'];
@@ -85,7 +84,6 @@ $currentSettings['scn_cursor'] = $_SESSION['scn_cursor'];
 $currentSettings['on_screen_kbd'] = $_SESSION['on_screen_kbd'];
 $currentSettings['scn_blank'] = $_SESSION['scn_blank'];
 $currentSettings['disable_gpu_chromium'] = $_SESSION['disable_gpu_chromium'];
-$currentSettings['hdmi_cec'] = $_SESSION['hdmi_cec'];
 $currentSettings['hdmi_cec_ver'] = $_SESSION['hdmi_cec_ver'];
 $currentSettings['hdmi_enable_4kp60'] = $_SESSION['hdmi_enable_4kp60'];
 $currentSettings['scn_cursor'] = $_SESSION['scn_cursor'];

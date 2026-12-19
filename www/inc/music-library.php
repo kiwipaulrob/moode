@@ -143,7 +143,7 @@ function genFlatList($sock) {
 					chkXSS($flat[$item]['file'], $element, $value);
 				}
 
-				$value = htmlspecialchars($value, ENT_NOQUOTES);
+				$value = htmlEsc($value);
 
 				if ($element == 'Genre') {
 					if ($_SESSION['library_tagview_genre'] == 'Genre') {
@@ -476,7 +476,7 @@ function genLibraryUTF8Rep($flat) {
 				'year' => utf8rep(getTrackYear($flatData)),
 				'album_year' => utf8rep(getAlbumYear($flatData)),
 				'time' => utf8rep($flatData['Time']),
-				'album' => utf8rep(($flatData['Album'] ? htmlspecialchars($flatData['Album'], ENT_NOQUOTES) : 'Unknown Album')),
+				'album' => utf8rep(($flatData['Album'] ? $flatData['Album'] : 'Unknown Album')),
 				'genre' => utf8repArray(($flatData['Genre'] ? $flatData['Genre'] : array('Unknown'))), // @Atair: 'Unknown' genre has to be an array
 				'time_mmss' => utf8rep(formatSongTime($flatData['Time'])),
 				'last_modified' => $flatData['Last-Modified'],
@@ -694,7 +694,7 @@ function getSavedSearches() {
 	$searches = [];
 	array_push($searches, array('name' => LIB_FULL_LIBRARY, 'filter' => 'full_lib'));
 	foreach(glob(LIBSEARCH_BASE . '*.json') as $file) {
-		$name = ltrim(pathinfo($file, PATHINFO_FILENAME), LIBSEARCH_BASE);
+		$name = substr($file, strlen(LIBSEARCH_BASE), -strlen('.json'));
 		$filter = json_decode(file_get_contents($file), true);
 		if ($name != LIB_FULL_LIBRARY) {
 			array_push($searches, array('name' => $name, 'filter' => $filter['filter_type'] .
@@ -759,7 +759,7 @@ function getEncodedAt($songData, $displayFormat, $calledFromGenLib = false) {
 		$encodedAt = empty($format) ? 'VBR' : ($displayFormat == 'verbose' ? $format . ' Compression' : $format);
 	} else if (substr($songData['file'], 0, 4) == 'http' && isset($songData['Artist'])) {
 		// UPnP file
-		$result = sysCmd('mediainfo --Inform="Audio;file:///var/www/util/mediainfo.tpl" ' . '"' . $songData['file'] . '"');
+		$result = sysCmd('mediainfo --Inform="Audio;file:///var/www/util/mediainfo.tpl" ' . escapeshellarg($songData['file']));
 		$bitDepth = $result[0];
 		$sampleRate = $result[1];
 		$channels = $result[2];
@@ -801,7 +801,7 @@ function getEncodedAt($songData, $displayFormat, $calledFromGenLib = false) {
 		}
 		// Mediainfo
 		// NOTE: Mediainfo called via sysCmd() i.e. exec() returns nothing if the file name contains accented chars
-		$result = sysCmd('mediainfo --Inform="Audio;file:///var/www/util/mediainfo.tpl" ' . '"' . MPD_MUSICROOT . $songData['file'] . '"');
+		$result = sysCmd('mediainfo --Inform="Audio;file:///var/www/util/mediainfo.tpl" ' . escapeshellarg(MPD_MUSICROOT . $songData['file']));
 		if (empty($result[0]) || empty($result[1])) {
 			// Empty mediainfo so fallback to MPD lsinfo Format tag rate:bits:channels
 			$format = isset($songData['Format']) ? $songData['Format'] : getMpdFormatTag($songData['file']);
@@ -842,7 +842,7 @@ function getEncodedAt($songData, $displayFormat, $calledFromGenLib = false) {
 // Return DSD rate and channels
 function getDSDRateAndChannels($file) {
 	//workerLog('getDSDRateAndChannels(): ' . $file);
-	$result = sysCmd('mediainfo --Inform="Audio;file:///var/www/util/mediainfo.tpl" ' . '"' . MPD_MUSICROOT . $file . '"');
+	$result = sysCmd('mediainfo --Inform="Audio;file:///var/www/util/mediainfo.tpl" ' . escapeshellarg(MPD_MUSICROOT . $file));
 	// [0] bitdepth
 	// [1] sampleRate
 	// [2] channels

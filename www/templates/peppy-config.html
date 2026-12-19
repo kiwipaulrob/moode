@@ -9,6 +9,8 @@
 	<h1 class="per-config">Peppy Config</h1>
 
     <form class="form-horizontal" action="" method="post">
+		<input type="hidden" name="csrf_token" value="$_csrf_token">
+
     	<legend>Settings
 			<button class="legend-config btn btn-medium btn-primary btn-submit" type="submit" name="save" value="1">Save</button>
 		</legend>
@@ -75,6 +77,17 @@
 				</span>
 			</div>
 
+			<label class="control-label" for="meter-curve">Volume curve</label>
+			<div class="controls">
+				<input class="config-input-large" type="number" step="0.1" pattern="^\d*\.\d$" id="meter-curve" name="settings[meter_curve]" value="$_select[meter_curve]">
+				<a aria-label="Help" class="config-info-toggle" data-cmd="info-meter-curve" href="#notarget"><i class="fa-regular fa-sharp fa-info-circle"></i></a>
+				<span id="info-meter-curve" class="config-help-info">
+					Set the logarithmic curve applied to the meter level.
+					A higher value lifts low levels while silence and full scale stay put, values between 10 and 30 are a good starting point.<br>
+					The default is 0.0 (linear).
+				</span>
+			</div>
+
 			<label class="control-label" for="frame-rate">Frame rate (fps)</label>
 			<div class="controls">
 				<select id="frame-rate" class="config-select-large" name="settings[frame_rate]">
@@ -119,6 +132,29 @@
 			</div>
 		</div>
 
+		<div class="config-horiz-rule">Metadata</div>
+
+		<div class="control-group">
+			<label class="control-label" for="peppy-text">Text</label>
+			<div class="controls">
+				<input class="config-input-large" type="text" id="peppy-text" name="settings[peppy_text]" value="$_select[peppy_text]">
+				<a aria-label="Help" class="config-info-toggle" data-cmd="info-peppy-text" href="#notarget"><i class="fa-regular fa-sharp fa-info-circle"></i></a>
+				<span id="info-peppy-text" class="config-help-info">
+					Text shown by Meters that have a text area, filled with the metadata of the current source. Examples:<br>
+					{artist} - {title} &rarr; Miles Davis - So What<br>
+					{title} / {album} &rarr; So What / Kind of Blue<br>
+					{artist} {br} {title} &rarr; Miles Davis on a first line, So What on a second one<br>
+					For a radio station {artist} is the station name. When the source has no metadata
+					the name of the active renderer or input is shown.<br>
+					Entering a text turns on the Metadata file option in Audio Config.
+				</span>
+				<span class="config-help-static">
+					Leave blank for no text. Available fields: {title}, {artist}, {album}, and {br} for a line break.<br>
+					The characters &#36; &#96; | ; &lt; &gt; are not allowed.
+				</span>
+			</div>
+		</div>
+
 		<div class="config-horiz-rule">Spectrums</div>
 
 		<div class="control-group">
@@ -149,6 +185,8 @@
 </div>
 
 <form class="form-horizontal" method="post">
+	<input type="hidden" name="csrf_token" value="$_csrf_token">
+
 	<div id="install-moode-meters" class="modal hide" tabindex="-1" role="dialog" aria-labelledby="install-moode-meters-label" aria-hidden="true">
 		<div class="modal-header"><button aria-label="Close" type="button" class="close" data-dismiss="modal">&times;</button>
 			<h3>Install Latest Moode Meters?</h3>

@@ -9,7 +9,9 @@ set_include_path('/var/www/inc');
 error_reporting(E_ERROR);
 
 // Time zone
-$timeZone = sysCmd("timedatectl | awk -F' ' '/Time zone/{print $3}'")[0];
+$timeZone = (string)readlink('/etc/localtime');
+$timeZone = strpos($timeZone, 'zoneinfo/') !== false ? substr($timeZone, strpos($timeZone, 'zoneinfo/') + 9) :
+	sysCmd("timedatectl | awk -F' ' '/Time zone/{print $3}'")[0];
 date_default_timezone_set($timeZone);
 
 // Constants
@@ -17,6 +19,9 @@ require_once __DIR__ . '/constants.php';
 
 // Daemon loop sleep intervals
 require_once __DIR__ .  '/sleep-interval.php';
+
+// Cross-site POST check
+chkPostOrigin();
 
 //----------------------------------------------------------------------------//
 // LOGGING
@@ -204,6 +209,35 @@ function chkValueEx($key = 'nokey', $value) {
 	}
 }
 
+// Check for directory traversal (a .. path component) in values that carry
+// file paths or URLs and are therefore excluded from chkVariables()
+function chkPath($key, $value) {
+	if (is_array($value)) {
+		foreach ($value as $key2 => $value2) {
+			chkPath($key2, $value2);
+		}
+	} else if (in_array('..', explode('/', (string)$value))) {
+		workerLog('SECCHK: Directory traversal detected, request denied');
+		workerLog('SECCHK: ' . $key . '|' . $value);
+		// Redirect to '400 Bad request' page and then exit
+		http_response_code(400);
+		header('Location: /response400.html');
+		exit(1);
+	}
+}
+
+// Check a playlist or station name used as a file name: no path separator or control character
+function chkName($key, $value) {
+	if (preg_match('/[\/\x00-\x1f\x7f]/', (string)$value)) {
+		workerLog('SECCHK: Invalid name, request denied');
+		workerLog('SECCHK: ' . $key . '|' . $value);
+		// Redirect to '400 Bad request' page and then exit
+		http_response_code(400);
+		header('Location: /response400.html');
+		exit(1);
+	}
+}
+
 // Check for SQL injection in the WHERE clause
 function chkSQL($sql) {
 	// DEBUG:
@@ -264,6 +298,76 @@ function chkXSS($file, $element, $value) {
 	}
 }
 
+// Escape a metadata value for the WebUI (HTML content and quoted attributes)
+// Same output as encodeHTMLEntities() in js/html-entities.js
+function htmlEsc($value) {
+	return htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE);
+}
+
+// Check CSRF Token (Cross-Site Request Forgery)
+function chkCsrfToken($token) {
+	$valid = true;
+	$msg = '';
+	if (empty($token)) {
+		$valid = false;
+		$msg = 'Missing post CSRF token, request denied';
+	} else if (empty($_SESSION['csrf_token'])) {
+		$valid = false;
+		$msg = 'Missing session CSRF token, request denied';
+	} else if (!hash_equals($_SESSION['csrf_token'], $token)) {
+		$valid = false;
+		$msg = 'CSRF token hash check failed, request denied';
+	}
+
+	if ($valid === false) {
+		workerLog('SECCHK: ' . $msg);
+		// Redirect to '400 Bad request' page and then exit
+		http_response_code(400);
+		header('Location: /response400.html');
+		exit(1);
+	}
+	// Optional: Regenerate token after successful submission for single-use protection
+	//unset($_SESSION['csrf_token']);
+}
+
+// Check the Origin header of a POST (Cross-Site Request Forgery)
+// Browsers send it on every POST, other clients (curl, scripts, other players) don't
+function chkPostOrigin() {
+	if (PHP_SAPI == 'cli' || $_SERVER['REQUEST_METHOD'] != 'POST' || !isset($_SERVER['HTTP_ORIGIN'])) {
+		return;
+	}
+
+	$originHost = strtolower((string)parse_url($_SERVER['HTTP_ORIGIN'], PHP_URL_HOST));
+	$hosts = array($_SERVER['HTTP_HOST'] ?? '');
+	if (isset($_SERVER['HTTP_X_FORWARDED_HOST'])) {
+		$hosts[] = trim(explode(',', $_SERVER['HTTP_X_FORWARDED_HOST'])[0]);
+	}
+	foreach ($hosts as $host) {
+		if ($originHost != '' && $originHost == strtolower((string)parse_url('http://' . $host, PHP_URL_HOST))) {
+			return;
+		}
+	}
+
+	workerLog('SECCHK: Post origin does not match the host, request denied');
+	// Redirect to '400 Bad request' page and then exit
+	http_response_code(400);
+	header('Location: /response400.html');
+	exit(1);
+}
+
+// Secret form fields (passwords, API keys): the saved value is never sent to the page
+// Return the value to save, '' when Clear is clicked, null to keep the saved value
+function secretFieldPost($key, $value) {
+	if (isset($_POST['clear'][$key])) {
+		return '';
+	}
+	return $value == '' ? null : $value;
+}
+// Return the field placeholder and the Clear button class
+function secretFieldView($isSet, $emptyPlaceholder = '') {
+	return $isSet ? array('••••••••••••••••', '') : array($emptyPlaceholder, 'hide');
+}
+
 //----------------------------------------------------------------------------//
 // SYSTEM
 //----------------------------------------------------------------------------//
@@ -283,6 +387,19 @@ function sysCmdStr($cmd) {
 // can't end the quoting and have the rest of the string run as commands.
 function sysCmdSed($expr, $file) {
 	return sysCmd('sed -i ' . escapeshellarg($expr) . ' ' . escapeshellarg($file));
+}
+// Escape a value for a sed text or /regex/ so it is matched or written literally
+function sedEscape($value) {
+	return addcslashes($value, "\\/.*[]^$\n");
+}
+// Same match as 'pgrep <name>' (process name contains $name) without starting a process
+function isProcRunning($name) {
+	foreach (glob('/proc/[0-9]*/comm') as $file) {
+		if (str_contains((string)@file_get_contents($file), $name)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 // Get major version (series) SS in 'rSSNN'
@@ -323,14 +440,15 @@ function getThisIpAddr() {
 
 // Get release
 function getMoodeRel($options = '') {
+	// Same parse as moodeutl --mooderel
+	$file = file_get_contents('/var/www/footer.min.php');
+	$release = str_replace("\n", '', substr($file, strpos($file, 'Release: ') + 9, 17));
 	if ($options === 'verbose') {
 		// Verbose: 'major.minor.patch yyyy-mm-dd'
-		$result = sysCmd("moodeutl --mooderel | tr -d '\n'");
-		return $result[0];
+		return $release;
 	} else {
 		// Compact: 'rNNN'
-		$result = sysCmd("moodeutl --mooderel | tr -d '\n'");
-		$str = 'r' . str_replace('.', '', explode(' ', $result[0])[0]);
+		$str = 'r' . str_replace('.', '', explode(' ', $release)[0]);
 		return $str;
 	}
 }
@@ -351,18 +469,26 @@ function parseDelimFile($data, $delim) {
 
 // Determine if a renderer is active
 function chkRendererActive() {
-	$result = sqlQuery("SELECT value from cfg_system WHERE param in (
-		'btactive', 'aplactive', 'spotactive', 'qbzactive', 'slactive', 'paactive',
-		'rbactive', 'inpactive')", sqlConnect());
+	return getActiveRenderer() != '';
+}
 
-	$active = false;
+// Return the active renderer flag, empty string if none
+// If several flags are set the first one in this order wins, slactive stays set while no LMS answers
+function getActiveRenderer() {
+	$result = sqlQuery("SELECT param, value from cfg_system WHERE param in ('" .
+		implode("', '", array_keys(SOURCE_FLAGS)) . "')", sqlConnect());
+
+	$flags = array();
 	foreach ($result as $row) {
-		if ($row['value'] == '1') {
-			$active = true;
+		$flags[$row['param']] = $row['value'];
+	}
+	foreach (array_keys(SOURCE_FLAGS) as $flag) {
+		if (isset($flags[$flag]) && $flags[$flag] == '1') {
+			return $flag;
 		}
 	}
 
-	return $active;
+	return '';
 }
 
 // Get Pi revision code information
@@ -426,10 +552,10 @@ function uiNotify($notify) {
 	$script .= "function ui_notify() {\n";
 	$script .= "$.pnotify.defaults.history = false;\n";
 	$script .= "$.pnotify({";
-	$script .= "title: '" . $notify['title'] . "',";
-	$script .= "text: '" . $notify['msg'] . "',";
+	$script .= 'title: ' . json_encode((string)$notify['title'], JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) . ',';
+	$script .= 'text: ' . json_encode((string)$notify['msg'], JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) . ',';
 	$script .= "icon: '',";
-	$script .= "delay: " . (isset($notify['duration']) ? strval($notify['duration'] * 1000) : NOTIFY_DURATION_DEFAULT) . ",";
+	$script .= "delay: " . (isset($notify['duration']) ? strval($notify['duration'] * 1000) : strval(NOTIFY_DURATION_DEFAULT * 1000)) . ",";
 	$script .= "opacity: 1.0});\n";
 	$script .= "}\n";
 	$script .= "</script>\n";
@@ -450,7 +576,9 @@ function storeBackLink($section, $tpl) {
 		'eqg-config.html'	=> '/snd-config.php',
 		'eqp-config.html'	=> '/snd-config.php',
 		'gpio-config.html'	=> '/per-config.php',
+		'mqtt-config.html'	=> '/sys-config.php',
 		'spo-config.html' 	=> '/ren-config.php',
+		'sol-config.html' 	=> '/ren-config.php',
 		'sqe-config.html'	=> '/ren-config.php',
 		'lib-nas-config.html' => '/lib-config.php',
 		'lib-nvme-config.html' => '/lib-config.php',
@@ -509,7 +637,7 @@ function setAltBackLink() {
 function sendFECmd ($cmd) {
 	// DEBUG:
 	//workerLog('sendFECmd(): ' . $cmd);
-	if (false === ($ports = file(PORT_FILE, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES))) {
+	if (false === ($ports = readPortFile())) {
 		// This case is ok and occurs if UI has never been started
 		debugLog('sendFECmd(): File open failed, UI has never been opened in Browser');
 	} else {
@@ -518,7 +646,7 @@ function sendFECmd ($cmd) {
 		$retry_count = 0;
 		while (count($ports) === 0) {
 			++$retry_count;
-			$ports = file(PORT_FILE, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+			$ports = readPortFile() ?: array();
 			sleep (1);
 			if (--$retry_limit == 0) {
 				break;
@@ -527,17 +655,70 @@ function sendFECmd ($cmd) {
 
 		foreach ($ports as $port) {
 			if (false !== ($sock = socket_create(AF_INET, SOCK_STREAM, SOL_TCP))) {
-				if (false !== ($result = socket_connect($sock, '127.0.0.1', $port))) {
+				// NOTE: A port nothing listens on anymore is dropped by the next updPortFile()
+				if (false !== ($result = @socket_connect($sock, '127.0.0.1', $port))) {
 					sockWrite($sock, $cmd);
-					socket_close($sock);
-				} else {
-					sysCmd('sed -i /' . $port . '/d ' . PORT_FILE);
 				}
+				socket_close($sock);
 			} else {
 				workerLog('sendFECmd(): Socket create failed');
 			}
 		}
 	}
+}
+
+// Ports of the waiting engine-cmd.php requests
+function readPortFile() {
+	if (false === ($fh = @fopen(PORT_FILE, 'r'))) {
+		return false;
+	}
+	flock($fh, LOCK_SH);
+	$ports = preg_split('/\s+/', stream_get_contents($fh), -1, PREG_SPLIT_NO_EMPTY);
+	flock($fh, LOCK_UN);
+	fclose($fh);
+	return $ports;
+}
+
+// Add or remove the port of an engine-cmd.php request and drop the ports nothing listens on anymore
+// NOTE: Only engine-cmd.php writes the file, it owns it
+function updPortFile($port, $action) {
+	if (false === ($fh = @fopen(PORT_FILE, 'c+'))) {
+		return false;
+	}
+	flock($fh, LOCK_EX);
+	$listening = getLocalListeningPorts();
+	$ports = array();
+	foreach (preg_split('/\s+/', stream_get_contents($fh), -1, PREG_SPLIT_NO_EMPTY) as $p) {
+		// NOTE: Keep every port when the listening ports can't be read
+		if ($p != $port && ($listening === false || in_array($p, $listening))) {
+			$ports[] = $p;
+		}
+	}
+	if ($action == 'add') {
+		$ports[] = (string)$port;
+	}
+	ftruncate($fh, 0);
+	rewind($fh);
+	fwrite($fh, empty($ports) ? '' : implode("\n", $ports) . "\n");
+	fflush($fh);
+	flock($fh, LOCK_UN);
+	fclose($fh);
+	return true;
+}
+
+// TCP ports listening on 127.0.0.1, false if they can't be read
+function getLocalListeningPorts() {
+	if (false === ($lines = @file('/proc/net/tcp', FILE_IGNORE_NEW_LINES))) {
+		return false;
+	}
+	$ports = array();
+	foreach ($lines as $line) {
+		$fields = preg_split('/\s+/', trim($line));
+		if (isset($fields[3]) && $fields[3] == '0A' && strpos($fields[1], '0100007F:') === 0) {
+			$ports[] = (string)hexdec(substr($fields[1], 9));
+		}
+	}
+	return $ports;
 }
 
 // Send a pairing decision to the Bluetooth agent (bt_pairing_agent.py) over its
@@ -725,10 +906,6 @@ function updBootConfigTxt($action, $value) {
 				sysCmd('sed -i /' . CFG_DISPLAY_AUTODETECT . "/c\\" . '#' . CFG_DISPLAY_AUTODETECT . ' ' . BOOT_CONFIG_TXT);
 				sysCmd('sed -i "s/$/ ' . CFG_PITOUCH_ROTATE_180 . '/"' . ' ' . BOOT_CMDLINE_TXT);
 			}
-			break;
-		case 'upd_pi_audio_driver':
-			// $value: '#' or ''
-			sysCmd('sed -i /' . CFG_PI_AUDIO_DRIVER . "/c\\" . $value . 'dtoverlay=' . CFG_PI_AUDIO_DRIVER . ' ' . BOOT_CONFIG_TXT);
 			break;
 		case 'upd_pci_express':
 			// $value: 'auto' or 'gen2' or 'gen3'

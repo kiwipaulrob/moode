@@ -11,6 +11,104 @@
 
 ################################################################################
 #
+# 2026-12-07 moOde 10.3.8 (Trixie)
+#
+################################################################################
+
+New features
+- NEW: Spotify Soloist renderer: Lossless to 24/44.1 (PR837 and related @Gjuju)
+- NEW: MQTT bridge for Home Automation systems (PR34/PR806 @Gjuju)
+
+Packages
+- UPD: linux-image: 1:6.18.65-1+rpt1
+- UPD: shairport-sync: 5.6.3-1moode1 (integrated)
+- UPD: pibuz: 2.9.0-1moode1
+- UPD: peppy-meter: 2026.12.03-1moode1
+- UPD: chromium: 156.0.8078.108
+- UPD: jquery: 4.0.0
+- UPD: alsa-lib: 1.2.14-1+rpt1moode2
+
+Security
+- UPD: Add Cross-Site Request Forgery (CSRF) validation to forms
+- UPD: Escape request values in SQL queries (PR889 @Gjuju)
+- UPD: Escape request values passed to shell commands (PR888 @Gjuju)
+- UPD: Reject directory traversal in coverart.php (PR880 @Gjuju)
+- UPD: Don't send saved passwords to the config pages (PR881 @Gjuju)
+- UPD: Don't send the stored Wi-Fi keys to the client (PR882 @Gjuju)
+- UPD: Reject cross-site POST requests (PR908 @Gjuju)
+- UPD: Check playlist and station names used as file names (PR910 @Gjuju)
+
+Radio stations (@fdealexa and @gbh_uk)
+- UPD: Jazz Radio by Maestro (replaces Jazz de Ville)
+- UPD: ABC Country, ABC Jazz
+- UPD: CDNX
+- UPD: KCMP 89.3 FM
+- UPD: Radio Paradise (11 stations)
+- UPD: P1, P2, P3
+- UPD: PRM - Prog Rock & Metal
+- UPD: SwissGroove
+- UPD: Triple J, Triple J Unearthed
+- UPD: Venice Classic Radio Italia (Auditorium, Classica+)
+- DEL: MDR Klassik (off air at end of year)
+
+Updates
+- UPD: Add performance optimizations (PR40/PR848-PR859/PR870/PR878/PR897 @Gjuju)
+- UPD: Add volume curve and metadata options to Peppymeter (PR841/PR886/PR887 @Gjuju)
+- UPD: Add auto-configure Output device on USB audio hot-plug (PR838 @Gjuju)
+- UPD: Add REST API Single endpoint and updated documentation (PR834, PR22 @Gjuju)
+- UPD: Add REST API play/pause/stop/get_audioinfo (PR842/PR843 @Gjuju, @moodeaudio)
+- UPD: Add REST API renderer volume watch (PR875 @Gjuju)
+- UPD: Add a volume slider option for the renderer overlays (PR876 @Gjuju)
+- UPD: Add Pi Headphone jack enabled w/KMS driver (based on PR845 @Perjan-smul)
+- UPD: Add genre and performer tags to metadata file (currentsong.txt)
+- UPD: Add X-Moode-Server and X-Moode-Server-Ver response headers (PR934 @Gjuju)
+- UPD: Add volume normalization option to Spotify Soloist (PR945 @Gjuju)
+- UPD: Improve Dashboard: Disable player tile if offline
+- UPD: Improve input patterns and URL-encode playlist names (PR905 @Gjuju)
+- UPD: Improve string quoting, escaping and parsing bugs (PR912-PR920, PR922-PR926 @Gjuju)
+- UPD: Remove Spotify Connect (librespot) feature due to upstream breaking changes
+- UPD: Bind engine-cmd to 127.0.0.1 instead of 0.0.0.0 all (PR879 @Gjuju)
+- UPD: Escape metadata in the renderer overlay (PR902 @Gjuju)
+- UPD: Reduce pm.process_idle_timeout from default 10s to 3s (PR907 @Gjuju)
+- UPD: Render the animated equalizer now-playing icon as WebP low CPU (PR946 @Gjuju)
+- UPD: Draw renderer overlay from active flags, replace only changes (PR944 @Gjuju)
+- UPD: Don't send Qbz metadata to front-end while Qobuz not active (PR943 @Gjuju)
+- UPD: Hand the audio device over cleanly when the source changes (PR942 @Gjuju)
+
+Bug fixes
+- FIX: Renderer overlays appear on Configure pages
+- FIX: System info reports error message for Qobuz Connect if not installed
+- FIX: Hotspot various issues: Not starting on Pi-3B, bad sed
+- FIX: Sudoers dropfile creation during startup (PR848 @Gjuju)
+- FIX: Sed match for # settings in upmpdcli.conf (PR865 @kiffa-australis256)
+- FIX: CamillaDSP coeff dir riights that prevent using subfolders (PR868 @bitlab)
+- FIX: Compare vs assign errors: worker.php and mpd.php (PR872 @TheOldPresbyope)
+- FIX: Double underscore typo in snd-config.php (PR874 @TheOldPresbyope)
+- FIX: GetHash() and ParseDir() in mpd.php them (PR877 @Gjuju)
+- FIX: MPD at 100% volume first boot with USB DAC + no hdwr volume (PR891 @Gjuju)
+- FIX: Compare vs assign error in worker.php (PR892 @TheOldPresbyope)
+- FIX: Misspelled variable in watchdog.php (PR893 @TheOldPresbyope)
+- FIX: Missing socket assignment in index.php (PR894 @TheOldPresbyope)
+- FIX: Missing row index for 'audioout' in getALSAOutputFormat() (PR896 @Gjuju)
+- FIX: Non-square tall covers overflow the container (PR898 @Gjuju)
+- FIX: Currentsong.txt values not decoded for peppy-gain.php (PR899 @Gjuju)
+- FIX: Mediainfo file arg not being escaped (PR901 @Gjuju)
+- FIX: Saved search file permissions and name parsing (PR906 @Gjuju)
+- FIX: Default duration in uiNotify not multiplied by 1000 (PR911 @Gjuju)
+- FIX: Playbar hidden under in-browser toolbar on phones (PR904 @slutsteg)
+- FIX: Remove upgradeConfigFile(), left without caller by PR815 (PR931 @Gjuju)
+- FIX: Never probe a radio stream with mediainfo (PR930 @Gjuju)
+- FIX: Volume fixes and updates (PR928/PR929/PR933/PR935/PR936 @Gjuju)
+- FIX: Portfile updates not serialized, client could be dropped (PR941 @Gjuju)
+- FIX: Renderer overlay not cleared when no source active anymore (PR940 @Gjuju)
+- FIX: Radio station preroll file causes pause instead of stop (PR947 @Gjuju)
+- FIX: Recently Added lists all genres and artists (PR950 @gbh-uk)
+- FIX: Recently Added stale lib_scope (PR951 @gbh-uk)
+- FIX: Orientation change detection handler
+- FIX: Security property used for WPA3 SAE protocol
+
+################################################################################
+#
 # 2026-10-31 moOde 10.3.7 (Trixie)
 #
 ################################################################################
@@ -21,8 +119,8 @@ Packages
 - UPD: Pibuz: 2.7.2-1moode1 (User build/install)
 - UPD: Shairport-sync: 5.6.2-1moode1 (User build/install)
 - UPD: Shairport-sync-metadata-reader: 2.0.1~git20261003.99a5935-1moode1
-- UPD: NGINX: 1.26.3-3+deb13u10
-- UPD: PHP: 8.4.27-1~deb13u1
+- UPD: NGINX: 1.26.3-3+deb13u10 (new image only)
+- UPD: PHP: 8.4.27-1~deb13u1 (new image only)
 
 New features
 - NEW: Renderer plugin .debs included in Backup/Restore

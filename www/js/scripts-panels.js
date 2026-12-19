@@ -10,6 +10,19 @@ jQuery(document).ready(function($) { 'use strict';
         ui_notify();
 	}
 
+	// Orientation change
+	screen.orientation.addEventListener("change", (event) => {
+		//console.log(`New orientation: ${event.target.type}`);
+		if (event.target.type.includes('portrait')) {
+			setTimeout(function() {
+				window.scrollTo(0,0);
+				window.location.reload();
+			}, 250);
+		} else {
+			window.location.reload();
+		}
+	});
+
     GLOBAL.scriptSection = 'panels';
 
 	$('#config-back, #config-home').hide();
@@ -23,6 +36,7 @@ jQuery(document).ready(function($) { 'use strict';
         if (document.visibilityState == 'visible') {
             // This will cause MPD idle timeout and subsequent renderUI() which will refresh the time knob using current data
     		sendMpdCmd('subscribe dumy_channel');
+            getRendererVolume();
         }
     }
 
@@ -40,14 +54,21 @@ jQuery(document).ready(function($) { 'use strict';
 		getThumbHW();
 	});
 
-	// Compensate for Android popup kbd changing the viewport, also for notch phones
-	$("meta[name=viewport]").attr("content", "height=" + $(window).height() + ", width=" + $(window).width() + ", initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover");
+	// Adjust if In-browser as opposed to Home-screen app
+	if (!navigator.standalone && !window.matchMedia('(display-mode: standalone)').matches) {
+		//console.log('In-browser detected');
+		$('#panel-footer').css({'box-sizing':'content-box', 'padding-bottom':'env(safe-area-inset-bottom)'});
+		$('#playbar').css({bottom:'env(safe-area-inset-bottom)'});
+	} else {
+		//console.log('Home-screen app detected');
+	}
+
 	// Store device pixel ratio
     $.post('command/cfg-table.php?cmd=upd_cfg_system', {'library_pixelratio': window.devicePixelRatio});
 
 	// Store scrollbar width (it will be 0 for overlay scrollbars and > 0 for always on scrollbars
 	var hiddenDiv = $("<div style='position:absolute; top:-10000px; left:-10000px; width:100px; height:100px; overflow:scroll;'></div>").appendTo("body");
-	GLOBAL.sbw = hiddenDiv.width() - hiddenDiv[0].clientWidth;
+	GLOBAL.sbw = hiddenDiv[0].offsetWidth - hiddenDiv[0].clientWidth;
 	$("body").get(0).style.setProperty("--sbw", GLOBAL.sbw + 'px');
     //console.log(hiddenDiv.width() - hiddenDiv[0].clientWidth + 'px');
 
@@ -751,7 +772,7 @@ jQuery(document).ready(function($) { 'use strict';
 				notify(NOTIFY_TITLE_ALERT, 'playlist_name_error', 'NAS, NVME, OSDISK, RADIO, SATA and USB cannot be used in the name.');
 			} else {
                 notify(NOTIFY_TITLE_INFO, 'saving_queue', NOTIFY_DURATION_SHORT);
-                $.get('command/playlist.php?cmd=save_queue_to_playlist&name=' + plName, function() {
+                $.get('command/playlist.php?cmd=save_queue_to_playlist&name=' + encodeURIComponent(plName), function() {
     				notify(NOTIFY_TITLE_INFO, 'queue_saved', NOTIFY_DURATION_SHORT);
                     $('#btn-pl-refresh').click();
                     $('#db-refresh').click();
@@ -776,7 +797,7 @@ jQuery(document).ready(function($) { 'use strict';
 				notify(NOTIFY_TITLE_ALERT, 'playlist_name_error', 'NAS, NVME, OSDISK, RADIO, SATA and USB cannot be used in the name.');
 			} else {
                 notify(NOTIFY_TITLE_INFO, 'setting_favorites_name', NOTIFY_DURATION_SHORT);
-                $.get('command/playlist.php?cmd=set_favorites_name&name=' + favoritesName, function(){
+                $.get('command/playlist.php?cmd=set_favorites_name&name=' + encodeURIComponent(favoritesName), function(){
                     notify(NOTIFY_TITLE_INFO, 'favorites_name_set', NOTIFY_DURATION_SHORT);
                 });
 			}
@@ -1200,14 +1221,19 @@ jQuery(document).ready(function($) { 'use strict';
 			storeRadioPos(UI.radioPos)
 		}
 
-        $('#' + UI.dbEntry[3]).removeClass('active');
+        if (UI.dbEntry[3]) {$('#' + UI.dbEntry[3]).removeClass('active');}
         UI.dbEntry[3] = $(this).parents('li').attr('id');
         $(this).parents('li').addClass('active');
 	});
     // Create new station
     $('#btn-create-station').click(function(e){
-		if ($('#new-station-name').val().trim() == '' || $('#new-station-url').val().trim() == '') {
-			notify(NOTIFY_TITLE_ALERT, 'blank_entries', 'Station not created.');
+		var stationName = $('#new-station-name').val().trim();
+		var stationUrl = $('#new-station-url').val().trim();
+
+		if (stationName == '' || stationUrl == '') {
+			notify(NOTIFY_TITLE_ALERT, 'blank_entries', 'Station not updated.');
+		} else if (stationUrl.endsWith('.m3u') || stationUrl.endsWith('.pls')) {
+			notify(NOTIFY_TITLE_ALERT, 'not_playable_url', 'Station not updated.');
 		} else {
             var path = {
                 'name': $('#new-station-name').val().trim(),
@@ -1241,8 +1267,13 @@ jQuery(document).ready(function($) { 'use strict';
 	});
     // Update station
 	$('#btn-update-station').click(function(e){
-		if ($('#edit-station-name').val().trim() == '' || $('#edit-station-url').val().trim() == '') {
+		var stationName = $('#edit-station-name').val().trim();
+		var stationUrl = $('#edit-station-url').val().trim();
+
+		if (stationName == '' || stationUrl == '') {
 			notify(NOTIFY_TITLE_ALERT, 'blank_entries', 'Station not updated.');
+		} else if (stationUrl.endsWith('.m3u') || stationUrl.endsWith('.pls')) {
+			notify(NOTIFY_TITLE_ALERT, 'not_playable_url', 'Station not updated.');
 		} else {
             var path = {
                 'id': GLOBAL.editStationId,
@@ -1367,7 +1398,7 @@ jQuery(document).ready(function($) { 'use strict';
         UI.playlistPos = pos;
 		storePlaylistPos(UI.playlistPos)
 
-        $('#' + UI.dbEntry[3]).removeClass('active');
+        if (UI.dbEntry[3]) {$('#' + UI.dbEntry[3]).removeClass('active');}
         UI.dbEntry[3] = $(this).parents('li').attr('id');
         $(this).parents('li').addClass('active');
 	});
@@ -1863,6 +1894,39 @@ jQuery(document).ready(function($) { 'use strict';
         }
 	});
 
+	// Renderer volume slider
+    $(document).on('input', '#renderer-volume', function(e) {
+        GLOBAL.rendererVolumeDrag = true;
+        setRendererVolumeSlider($(this).val(), false);
+    });
+    $(document).on('change', '#renderer-volume', function(e) {
+        GLOBAL.rendererVolumeDrag = false;
+        // A touch release can fire change twice
+        if ($(this).val() == GLOBAL.rendererVolume) {
+            return;
+        }
+        GLOBAL.rendererVolume = $(this).val();
+        GLOBAL.rendererVolumeSetTime = Date.now();
+        $.get('command/index.php?cmd=' + encodeURIComponent('set_volume ' + GLOBAL.rendererVolume));
+        // Read back the level the renderer settled on
+        setTimeout(getRendererVolume, 3000);
+    });
+
+    // Renderer mute toggle, only for renderers that can mute
+    $(document).on('click', '#renderer-volume-icon', function(e) {
+        if (!GLOBAL.rendererCanMute) {
+            return;
+        }
+        GLOBAL.rendererVolumeSetTime = Date.now();
+        setTimeout(getRendererVolume, 3000);
+        $.getJSON('command/index.php?cmd=' + encodeURIComponent('set_volume -mute'), function(data) {
+            if (data['volume'] !== undefined && data['volume'] !== null) {
+                GLOBAL.rendererVolume = data['volume'];
+                setRendererVolumeSlider(data['volume'], data['muted'] == 'yes');
+            }
+        });
+    });
+
 	// Disconnect renderer
     $(document).on('click', '.disconnect-renderer', function(e) {
 		notify(NOTIFY_TITLE_INFO, 'renderer_disconnect');
@@ -1877,6 +1941,10 @@ jQuery(document).ready(function($) { 'use strict';
         $.post('command/renderer.php?cmd=disconnect_renderer', {'job': $(this).data('job')});
 	});
     $(document).on('click', '.disconnect-spotify', function(e) {
+		notify(NOTIFY_TITLE_INFO, 'renderer_disconnect');
+        $.post('command/renderer.php?cmd=disconnect_renderer', {'job': $(this).data('job')});
+	});
+    $(document).on('click', '.disconnect-soloist', function(e) {
 		notify(NOTIFY_TITLE_INFO, 'renderer_disconnect');
         $.post('command/renderer.php?cmd=disconnect_renderer', {'job': $(this).data('job')});
 	});
@@ -2012,7 +2080,7 @@ jQuery(document).ready(function($) { 'use strict';
             button.data('armed', true).children('span').text('Confirm');
             setTimeout(function() {
                 button.removeData('armed').children('span').text(button.attr('aria-label'));
-            }, 3000);
+            }, 10000);
             return;
         }
 

@@ -55,7 +55,7 @@ class CamillaDsp {
     function setPlaybackDevice($cardNum, $outputMode = 'plughw') {
         if($this->configFile != null && $this->configFile != 'off' && $this->configFile != 'custom') {
 			$this->device = $cardNum;
-			if ($_SESSION['peppy_display'] == '1') {
+			if ($_SESSION['peppy_display'] == '1' || $_SESSION['enable_peppyalsa'] == '1') {
 				$alsaDevice = 'peppy';
 			} else if ($_SESSION['audioout'] == 'Bluetooth') {
 				$alsaDevice = 'btstream';
@@ -245,12 +245,6 @@ class CamillaDsp {
         return $result;
     }
 
-    function upgradeConfigFile($configName) {
-        $configFullPath = $this->CAMILLA_CONFIG_DIR . '/configs/' . $configName;
-        exec('/var/www/util/cdsp_config_update.py "' . $configFullPath . '"', $output, $exitcode);
-        return $this->checkConfigFile($configName);
-    }
-
     /**
      * Returns the basename (filename without path) of the available configs
      */
@@ -298,7 +292,7 @@ class CamillaDsp {
      */
     function coeffInfo($coefffile, $raw = False) {
         $fileName = $this->CAMILLA_CONFIG_DIR . '/coeffs/'. $coefffile;
-        $jsonString = sysCmd("mediainfo --Output=JSON \"" . $fileName . "\"");
+        $jsonString = sysCmd("mediainfo --Output=JSON " . escapeshellarg($fileName));
         $mediaDataObj = json_decode(implode($jsonString));
 
         $ext = $mediaDataObj->{'media'}->{'track'}[0]->{'FileExtension'};
@@ -569,8 +563,10 @@ class CamillaDsp {
     }
 
     function fixFileRights() {
-        sysCmd('chmod 666 ' . $this->CAMILLA_CONFIG_DIR . '/coeffs/*');
-		sysCmd('chmod 666 ' . $this->CAMILLA_CONFIG_DIR . '/configs/*');
+        // Only the files, not the folders: chmod 666 on a folder removes its execute bit and then
+        // nobody can open the files in it anymore (e.g. coeffs/rooms of headbox)
+        sysCmd('find ' . $this->CAMILLA_CONFIG_DIR . '/coeffs ' . $this->CAMILLA_CONFIG_DIR . '/configs' .
+            ' -maxdepth 1 -type f -exec chmod 666 {} +');
     }
     function userCmd($cmd) {
         exec($cmd, $output, $exitcode);
@@ -656,8 +652,8 @@ class CamillaDsp {
         return (intval($result * 100) / 100);
     }
 
-    static function setCDSPVolTo0dB ($vol = '0.0') {
-        sysCmd("sed -i '0,/- -.*/s//- " . $vol . "/' /var/lib/cdsp/statefile.yml");
+    static function setCDSPVolTo0dB ($vol = '0.0', $live = false) {
+        sysCmd('/var/www/util/sysutil.sh set-cdspvol ' . $vol . ($live ? ' live' : ''));
     }
 
     static function calcMappedDbVol($volume, $dynamic_range) {

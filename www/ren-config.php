@@ -12,9 +12,16 @@ require_once __DIR__ . '/inc/sql.php';
 
 $dbh = sqlConnect();
 phpSession('open');
-updAlsaVolume($_SESSION['amixname']);
+
+// CSRF token
+$_csrf_token = htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES);
+if (!empty($_POST)) {
+	chkCsrfToken($_POST['csrf_token']);
+}
 
 chkVariables($_POST);
+
+updAlsaVolume($_SESSION['amixname']);
 
 // Bluetooth
 if (isset($_POST['update_bt_settings'])) {
@@ -29,17 +36,17 @@ if (isset($_POST['update_bt_settings'])) {
 		phpSession('write', 'btsvc', $_POST['btsvc']);
 	}
 	if (isset($update)) {
-		submitJob('btsvc', '"' . $currentBtName . '" ' . '"' . $_POST['btname'] . '"');
+		submitJob('btsvc', escapeshellarg($currentBtName) . ' ' . escapeshellarg($_POST['btname']));
 	}
 }
 if (isset($_POST['btrestart']) && $_POST['btrestart'] == 1 && $_SESSION['btsvc'] == '1') {
 	submitJob('btsvc', '', NOTIFY_TITLE_INFO, NAME_BLUETOOTH . NOTIFY_MSG_SVC_MANUAL_RESTART);
 }
 if (isset($_POST['update_bt_pairing_confirm']) && isset($_POST['bt_pairing_confirm'])
-		&& $_POST['bt_pairing_confirm'] != $_SESSION['bt_pairing_confirm']) {
-	$_SESSION['bt_pairing_confirm'] = $_POST['bt_pairing_confirm'];
-	$msg = 'Pairing confirmation ' . ($_POST['bt_pairing_confirm'] == '1' ? 'enabled' : 'disabled');
-	submitJob('bt_pairing_confirm', '', NOTIFY_TITLE_INFO, $msg);
+	&& $_POST['bt_pairing_confirm'] != $_SESSION['bt_pairing_confirm']) {
+		$_SESSION['bt_pairing_confirm'] = $_POST['bt_pairing_confirm'];
+		$msg = 'Pairing confirmation ' . ($_POST['bt_pairing_confirm'] == '1' ? 'enabled' : 'disabled');
+		submitJob('bt_pairing_confirm', '', NOTIFY_TITLE_INFO, $msg);
 }
 if (isset($_POST['update_alsavolume_max_bt'])) {
 	$_SESSION['alsavolume_max_bt'] = $_POST['alsavolume_max_bt'];
@@ -57,10 +64,11 @@ if (isset($_POST['update_rsmafterbt'])) {
 }
 
 // AirPlay
-if (isset($_POST['install_airplay'])) {
+// NOTE: Starting with shairport-sync 5.6.2-3 (AirPlay 1/2) the source and deb are part of Debian
+/*if (isset($_POST['install_airplay'])) {
 	submitJob('install_airplay');
 	header('location: ren-status.php');
-}
+}*/
 if (isset($_POST['update_airplay_settings'])) {
 	if (isset($_POST['airplayname']) && $_POST['airplayname'] != $_SESSION['airplayname']) {
 		$update = true;
@@ -120,6 +128,38 @@ if (isset($_POST['spotify_clear_credentials']) && $_POST['spotify_clear_credenti
 	submitJob('spotify_clear_credentials', '', NOTIFY_TITLE_INFO, 'Credential cache cleared');
 }
 
+// Spotify Soloist
+if (isset($_POST['install_soloist'])) {
+	submitJob('install_soloist');
+	header('location: ren-status.php');
+}
+if (isset($_POST['update_soloist_settings'])) {
+	if (isset($_POST['soloistname']) && $_POST['soloistname'] != $_SESSION['soloistname']) {
+		$update = true;
+		phpSession('write', 'soloistname', $_POST['soloistname']);
+	}
+	if (isset($_POST['soloistsvc']) && $_POST['soloistsvc'] != $_SESSION['soloistsvc']) {
+		$update = true;
+		phpSession('write', 'soloistsvc', $_POST['soloistsvc']);
+	}
+	if (isset($update)) {
+		submitJob('soloistsvc');
+	}
+}
+if (isset($_POST['update_rsmaftersol'])) {
+	phpSession('write', 'rsmaftersol', $_POST['rsmaftersol']);
+}
+if (isset($_POST['soloistrestart']) && $_POST['soloistrestart'] == 1 && $_SESSION['soloistsvc'] == '1') {
+	submitJob('soloistsvc', '', NOTIFY_TITLE_INFO, NAME_SOLOIST . NOTIFY_MSG_SVC_MANUAL_RESTART);
+}
+if (isset($_POST['soloist_clear_credentials']) && $_POST['soloist_clear_credentials'] == 1) {
+	submitJob('soloist_clear_credentials', '', NOTIFY_TITLE_INFO, 'Stored session cleared');
+}
+if (isset($_POST['soloist_clear_cache']) && $_POST['soloist_clear_cache'] == 1) {
+	submitJob('soloist_clear_cache', '', NOTIFY_TITLE_INFO, 'Cache cleared');
+	$_soloist_cache_size = '0';
+}
+
 // Qobuz Connect
 if (isset($_POST['install_qobuz'])) {
 	submitJob('install_qobuz');
@@ -157,7 +197,7 @@ if (isset($_POST['update_upnp_settings'])) {
 		phpSession('write', 'upnpsvc', $_POST['upnpsvc']);
 	}
 	if (isset($update)) {
-		submitJob('upnpsvc', '"' . $currentUpnpName . '" ' . '"' . $_POST['upnpname'] . '"');
+		submitJob('upnpsvc', escapeshellarg($currentUpnpName) . ' ' . escapeshellarg($_POST['upnpname']));
 	}
 }
 if (isset($_POST['upnprestart']) && $_POST['upnprestart'] == 1 && $_SESSION['upnpsvc'] == '1') {
@@ -302,8 +342,9 @@ $_select['rsmafterbt_on'] .= "<input type=\"radio\" name=\"rsmafterbt\" id=\"tog
 $_select['rsmafterbt_off']  .= "<input type=\"radio\" name=\"rsmafterbt\" id=\"toggle-rsmafterbt-2\" value=\"0\" " . (($_SESSION['rsmafterbt'] == '0') ? "checked=\"checked\"" : "") . $autoClick . ">\n";
 
 // AirPlay
+// NOTE: Starting with shairport-sync 5.6.2-3 (AirPlay 1/2) the source and deb are part of Debian
 $_feat_airplay = $_SESSION['feat_bitmask'] & FEAT_AIRPLAY ? '' : 'hide';
-if (isAirPlayInstalled() === true) {
+/*if (isAirPlayInstalled() === true) {
 	$_airplay_installed_version = sysCmd('dpkg-query --showformat=\'${Version}\n\' --show shairport-sync | grep moode')[0];
 	if (isAirPlayUpgradable() === true) {
 		$_install_airplay_hide = '';
@@ -320,7 +361,7 @@ if (isAirPlayInstalled() === true) {
 	$_airplay_available_version = 'Version ' . sqlQuery("SELECT version FROM cfg_plugin WHERE component='renderer' AND type='airplay'", $dbh)[0]['version'];
 	$_airplay_svcbtn_disable = 'disabled';
 	$_airplay_editlink_disable = 'onclick="return false;"';
-}
+}*/
 $_SESSION['airplaysvc'] == '1' ? $_airplay_btn_disable = '' : $_airplay_btn_disable = 'disabled';
 $_SESSION['airplaysvc'] == '1' ? $_airplay_link_disable = '' : $_airplay_link_disable = 'onclick="return false;"';
 $autoClick = " onchange=\"autoClick('#btn-set-airplaysvc');\" " . $_airplay_svcbtn_disable;
@@ -362,6 +403,50 @@ $_select['spotifyname'] = $_SESSION['spotifyname'];
 $autoClick = " onchange=\"autoClick('#btn-set-rsmafterspot');\" " . $_spotify_btn_disable;
 $_select['rsmafterspot_on'] .= "<input type=\"radio\" name=\"rsmafterspot\" id=\"toggle-rsmafterspot-1\" value=\"Yes\" " . (($_SESSION['rsmafterspot'] == 'Yes') ? "checked=\"checked\"" : "") . $autoClick . ">\n";
 $_select['rsmafterspot_off']  .= "<input type=\"radio\" name=\"rsmafterspot\" id=\"toggle-rsmafterspot-2\" value=\"No\" " . (($_SESSION['rsmafterspot'] == 'No') ? "checked=\"checked\"" : "") . $autoClick . ">\n";
+
+// Spotify Soloist
+$_feat_soloist = $_SESSION['feat_bitmask'] & FEAT_SOLOIST ? '' : 'hide';
+if (isSoloistInstalled() === true) {
+	$_soloist_btn_text = 'Upgrade';
+	$_soloist_btn_text_after = 'To latest version';
+	$_soloist_version_status = 'Installed version ' . soloistVersion() .
+		(isSoloistExpired() === true ? ' expired ' : ' expires ') . soloistExpiryDate() . '<br>';
+	// The service needs an unexpired build and an API key
+	$_soloist_svcbtn_disable = (isSoloistExpired() === false && getSoloistApiKey() !== false) ? '' : 'disabled';
+	$_soloist_apikey_msg = getSoloistApiKey() !== false ? '' :
+		'<span class="config-help-static">Visit ' .
+		'<a href="https://developer.spotify.com/documentation/soloist/tutorials/getting-started" class="target-blank-link" target="_blank">Spotify for Developers</a> ' .
+		'to generate an API key. Login with your Spotify Premium account credentials. Copy the key then click the EDIT button below to enter the key and enable the service.</span>';
+	$_soloist_editbtn_disable = '';
+	$_soloist_editlink_disable = '';
+} else {
+	$_soloist_btn_text = 'Install';
+	$_soloist_btn_text_after = 'Latest version';
+	$_soloist_version_status = '';
+	$_soloist_svcbtn_disable = 'disabled';
+	$_soloist_apikey_msg = '';
+	$_soloist_editbtn_disable = 'disabled';
+	$_soloist_editlink_disable = 'onclick="return false;"';
+}
+if ($_SESSION['soloistsvc'] == '1') {
+	$_soloist_btn_disable = '';
+	$_soloist_link_disable = '';
+} else {
+	$_soloist_btn_disable = 'disabled';
+	$_soloist_link_disable = 'onclick="return false;"';
+}
+$autoClick = " onchange=\"autoClick('#btn-set-soloistsvc');\" " . $_soloist_svcbtn_disable;
+$_select['soloistsvc_on']  .= "<input type=\"radio\" name=\"soloistsvc\" id=\"toggle-soloistsvc-1\" value=\"1\" " . (($_SESSION['soloistsvc'] == '1') ? "checked=\"checked\"" : "") . $autoClick . ">\n";
+$_select['soloistsvc_off'] .= "<input type=\"radio\" name=\"soloistsvc\" id=\"toggle-soloistsvc-2\" value=\"0\" " . (($_SESSION['soloistsvc'] == '0') ? "checked=\"checked\"" : "") . $autoClick . ">\n";
+$_select['soloistname'] = $_SESSION['soloistname'];
+$autoClick = " onchange=\"autoClick('#btn-set-rsmaftersol');\" " . $_soloist_btn_disable;
+$_select['rsmaftersol_on'] .= "<input type=\"radio\" name=\"rsmaftersol\" id=\"toggle-rsmaftersol-1\" value=\"Yes\" " . (($_SESSION['rsmaftersol'] == 'Yes') ? "checked=\"checked\"" : "") . $autoClick . ">\n";
+$_select['rsmaftersol_off']  .= "<input type=\"radio\" name=\"rsmaftersol\" id=\"toggle-rsmaftersol-2\" value=\"No\" " . (($_SESSION['rsmaftersol'] == 'No') ? "checked=\"checked\"" : "") . $autoClick . ">\n";
+if (file_exists(SOLOIST_CACHE_DIR . '/cache')) {
+	$_soloist_cache_size = explode("\t", sysCmd('du -sh ' . SOLOIST_CACHE_DIR . '/cache')[0])[0];
+} else {
+	$_soloist_cache_size = '0';
+}
 
 // Qobuz Connect
 $_feat_qobuz = $_SESSION['feat_bitmask'] & FEAT_QOBUZ ? '' : 'hide';

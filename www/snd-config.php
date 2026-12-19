@@ -15,6 +15,13 @@ require_once __DIR__ . '/inc/session.php';
 require_once __DIR__ . '/inc/sql.php';
 
 phpSession('open');
+
+// CSRF token
+$_csrf_token = htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES);
+if (!empty($_POST)) {
+	chkCsrfToken($_POST['csrf_token']);
+}
+
 updAlsaVolume($_SESSION['amixname']);
 $dbh = sqlConnect();
 $cdsp = new CamillaDsp($_SESSION['camilladsp'], $_SESSION['cardnum'], $_SESSION['camilladsp_quickconv']);
@@ -40,20 +47,11 @@ if (isset($_POST['update_output_device']) && $_POST['output_device_cardnum'] != 
 		$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
 		$_SESSION['notify']['msg'] = 'Device is reserved and cannot be selected for output.';
 	} else {
-		$devCache = checkOutputDeviceCache($deviceName, $cardNum);
 		// Update configuration
-		phpSession('write', 'cardnum', $cardNum);
-		phpSession('write', 'adevname', $deviceName);
-		phpSession('write', 'amixname', getAlsaMixerName($_SESSION['adevname']));
-	    phpSession('write', 'alsavolume', getAlsaVolume($_SESSION['amixname']));
-		phpSession('write', 'alsavolume_max', $devCache['alsa_max_volume']);
-		phpSession('write', 'alsa_output_mode', $devCache['alsa_output_mode']);
-		sqlUpdate('cfg_mpd', $dbh, 'device', $cardNum);
-		sqlUpdate('cfg_mpd', $dbh, 'mixer_type', $devCache['mpd_volume_type']);
-		phpSession('write', 'volknob_mpd', '-1'); // Reset saved MPD volume
+		setOutputDevice($cardNum, $deviceName);
 		$deviceChange = '1';
 		$mixerChange = '0';
-		$queueArgs = $mixerChange . ',' . $mixerChange;
+		$queueArgs = $deviceChange . ',' . $mixerChange;
 		submitJob('mpdcfg', $queueArgs);
 	}
 }
@@ -125,12 +123,6 @@ if (isset($_POST['update_drvoptions'])) {
 		$result = sqlQuery("UPDATE cfg_audiodev SET driver='" . $driverUpd . "' WHERE name='" . $_SESSION['i2sdevice'] . "'", $dbh);
 		submitJob('i2sdevice', $_SESSION['i2sdevice'], NOTIFY_TITLE_INFO, NOTIFY_MSG_SYSTEM_RESTART_REQD);
 	}
-}
-// Integrated audio
-if (isset($_POST['update_pi_audio_driver'])) {
-	$_SESSION['pi_audio_driver'] = $_POST['pi_audio_driver'];
-	$queueArgs = $_POST['pi_audio_driver'] == PI_VC4_KMS_V3D ? '' : '#';
-	submitJob('pi_audio_driver', $queueArgs, NOTIFY_TITLE_INFO, NOTIFY_MSG_SYSTEM_RESTART_REQD);
 }
 
 // ALSA OPTIONS
@@ -312,7 +304,7 @@ if (isset($_POST['update_mpd_httpd_encoder']) && $_POST['mpd_httpd_encoder'] != 
 	submitJob('mpd_httpd_encoder', $_POST['mpd_httpd_encoder']);
 }
 // Local audio
-if (isset($_POST['update_mpd_httpd_local_audio']) && $_POST['mpd_httpd__local_audio'] != $_SESSION['mpd_httpd_local_audio']) {
+if (isset($_POST['update_mpd_httpd_local_audio']) && $_POST['mpd_httpd_local_audio'] != $_SESSION['mpd_httpd_local_audio']) {
 	$_SESSION['mpd_httpd_local_audio'] = $_POST['mpd_httpd_local_audio'];
 	submitJob('mpd_httpd_local_audio', $_POST['mpd_httpd_local_audio']);
 }
@@ -469,10 +461,6 @@ if (!empty($cfgAudioDev['drvoptions']) && $_SESSION['i2soverlay'] == 'None' && $
 	$_select['drvoptions'] .= "<option value=\"none\" selected>None available</option>\n";
 	$_driveropt_btn_disable = 'disabled';
 }
-// Integrated audio
-$_pi_audio_driver_hide = $_SESSION['pi_modelnum'] >= 5 ? 'hide' : '';
-$_select['pi_audio_driver'] .= "<option value=\"" . PI_VC4_KMS_V3D . "\" " . (($_SESSION['pi_audio_driver'] == PI_VC4_KMS_V3D) ? "selected" : "") . ">Kernel mode (Default)</option>\n";
-$_select['pi_audio_driver'] .= "<option value=\"" . PI_SND_BCM2835 . "\" " . (($_SESSION['pi_audio_driver'] == PI_SND_BCM2835) ? "selected" : "") . ">Firmware mode (Legacy)</option>\n";
 
 // ALSA OPTIONS
 

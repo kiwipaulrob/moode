@@ -12,9 +12,11 @@ require_once __DIR__ . '/../inc/sql.php';
 
 chkVariables($_GET, array('title', 'station'));
 chkVariables($_POST, array('path'));
+chkPath('path', $_POST['path'] ?? '');
 
 switch ($_GET['cmd']) {
 	case 'set_ralogo_image':
+		chkName('name', $_POST['name']);
 		if (submitJob($_GET['cmd'], $_POST['name'] . ',' . $_POST['blob'], '', '')) {
 			echo json_encode('job submitted');
 		}
@@ -25,11 +27,15 @@ switch ($_GET['cmd']) {
 	case 'new_station':
 	case 'upd_station':
 		$stName = $_POST['path']['name'];
+		chkName('name', $stName);
 		$stFile = MPD_MUSICROOT . 'RADIO/' . $stName . '.pls';
 		$stUrl = $_POST['path']['url'];
 		$stRowId = $_POST['path']['id'];
+		$stHomePage = $_POST['path']['home_page'];
 
-		$msg = validateInput($_GET['cmd'], $stName, $stFile, $stUrl, $stRowId);
+		$msg = ($stHomePage != '' && !preg_match('#^https?://#i', $stHomePage)) ?
+			'The home page must start with http:// or https://' :
+			validateInput($_GET['cmd'], $stName, $stFile, $stUrl, $stRowId);
 		if ($msg == 'OK') {
 			putStationContents($_GET['cmd'], $_POST['path'], $stFile);
 			putStationCover($stName);
@@ -60,7 +66,7 @@ switch ($_GET['cmd']) {
 		//workerLog($_POST['svc'] . '|' . $_POST['opt']);
 		if ($_POST['svc'] == 'On') {
 			sysCmd('truncate ' . MPD_LOG . ' --size 0');
-			sysCmd('/var/www/daemon/mpdmon.php "' . $_POST['opt'] . '" > /dev/null 2>&1 &');
+			sysCmd('/var/www/daemon/mpdmon.php ' . escapeshellarg($_POST['opt']) . ' > /dev/null 2>&1 &');
 		}
 		break;
 	case 'get_radiocover_url':
@@ -107,7 +113,7 @@ function getStationContents($stName) {
 	return $contents;
 }
 
-// Check imput fields
+// Check input fields
 function validateInput($cmd, $stName, $stFile, $stUrl, $stRowId) {
 	$dbh = sqlConnect();
 	$stName = SQLite3::escapeString($stName);
@@ -127,7 +133,7 @@ function validateInput($cmd, $stName, $stFile, $stUrl, $stRowId) {
 
 	if ($cmd == 'upd_station') {
 		// NOTE: Client prevents pls name change so check for existing station with same URL
-		if (true !== sqlQuery("SELECT id FROM cfg_radio WHERE id != '" . $stRowId . "' " .
+		if (true !== sqlQuery("SELECT id FROM cfg_radio WHERE id != '" . SQLite3::escapeString($stRowId) . "' " .
 			"AND station = '" . $stUrl . "'", $dbh)) {
 			$msg = 'A station with same URL already exists';
 		} else {
@@ -148,18 +154,18 @@ function putStationContents($cmd, $path, $stFile) {
 			'NULL,' .
 			"'"	. SQLite3::escapeString($path['url']) . "'," .
 			"'" . SQLite3::escapeString($path['name']) . "'," .
-			"'"	. $path['type'] . "'," .
+			"'"	. SQLite3::escapeString($path['type']) . "'," .
 			"'"	. 'local' . "'," .
-			"\"" . $path['genre'] . "\"," . // Use double quotes since we may have g1, g2, g3
-			"'" . $path['broadcaster'] . "'," .
-			"'" . $path['language'] . "'," .
-			"'" . $path['country'] . "'," .
-			"'" . $path['region'] . "'," .
-			"'" . $path['bitrate'] . "'," .
-			"'" . $path['format'] . "'," .
-			"'" . $path['geo_fenced'] . "'," .
+			"'" . SQLite3::escapeString($path['genre']) . "'," .
+			"'" . SQLite3::escapeString($path['broadcaster']) . "'," .
+			"'" . SQLite3::escapeString($path['language']) . "'," .
+			"'" . SQLite3::escapeString($path['country']) . "'," .
+			"'" . SQLite3::escapeString($path['region']) . "'," .
+			"'" . SQLite3::escapeString($path['bitrate']) . "'," .
+			"'" . SQLite3::escapeString($path['format']) . "'," .
+			"'" . SQLite3::escapeString($path['geo_fenced']) . "'," .
 			"'" . SQLite3::escapeString($path['home_page']) . "'," .
-			"'" . $path['monitor'] . "'";
+			"'" . SQLite3::escapeString($path['monitor']) . "'";
 		$result = sqlQuery('INSERT INTO cfg_radio VALUES ' . '(' . $values . ')', $dbh);
 	}
 
@@ -168,19 +174,19 @@ function putStationContents($cmd, $path, $stFile) {
 		$values =
 			"station='" . SQLite3::escapeString($path['url']) . "'," .
 			"name='" . SQLite3::escapeString($path['name']) . "'," .
-			"type='" . $path['type'] . "'," .
+			"type='" . SQLite3::escapeString($path['type']) . "'," .
 			"logo='local'," .
-			"genre=\"" . $path['genre'] . "\"," . // Use double quotes since we may have g1, g2, g3
-			"broadcaster='" . $path['broadcaster'] . "'," .
-			"language='" . $path['language'] . "'," .
-			"country='" . $path['country'] . "'," .
-			"region='" . $path['region'] . "'," .
-			"bitrate='" . $path['bitrate'] . "'," .
-			"format='" . $path['format'] . "'," .
-			"geo_fenced='" . $path['geo_fenced'] . "'," .
+			"genre='" . SQLite3::escapeString($path['genre']) . "'," .
+			"broadcaster='" . SQLite3::escapeString($path['broadcaster']) . "'," .
+			"language='" . SQLite3::escapeString($path['language']) . "'," .
+			"country='" . SQLite3::escapeString($path['country']) . "'," .
+			"region='" . SQLite3::escapeString($path['region']) . "'," .
+			"bitrate='" . SQLite3::escapeString($path['bitrate']) . "'," .
+			"format='" . SQLite3::escapeString($path['format']) . "'," .
+			"geo_fenced='" . SQLite3::escapeString($path['geo_fenced']) . "'," .
 			"home_page='" . SQLite3::escapeString($path['home_page']) . "'," .
-			"monitor='" . $path['monitor'] . "'";
-		$result = sqlQuery('UPDATE cfg_radio SET ' . $values . " WHERE id='" . $path['id'] . "'", $dbh);
+			"monitor='" . SQLite3::escapeString($path['monitor']) . "'";
+		$result = sqlQuery('UPDATE cfg_radio SET ' . $values . " WHERE id='" . SQLite3::escapeString($path['id']) . "'", $dbh);
 	}
 
 	// Add/update session var
@@ -209,8 +215,8 @@ function putStationContents($cmd, $path, $stFile) {
 		exit(0);
 	}
 
-	sysCmd('chmod 0777 "' . $stFile . '"');
-	sysCmd('chown root:root "' . $stFile . '"');
+	sysCmd('chmod 0777 ' . escapeshellarg($stFile));
+	sysCmd('chown root:root ' . escapeshellarg($stFile));
 	// Update time stamp on files so mpd picks up the change and commits the update
 	sysCmd('find ' . MPD_MUSICROOT . 'RADIO -name *.pls -exec touch {} \+');
 
@@ -235,13 +241,13 @@ function putStationCover($stName) {
 	sleep(3); // Allow time for set_ralogo_image job to create __tmp__ image file
 
 	if (file_exists($stTmpImage)) {
-		sysCmd('mv "' . $stTmpImage . '" "' . $stCoverImage . '"');
-		sysCmd('mv "' . $stTmpImageThm . '" "' . $stCoverImageThm . '"');
-		sysCmd('mv "' . $stTmpImageThmSm . '" "' . $stCoverImageThmSm . '"');
+		sysCmd('mv ' . escapeshellarg($stTmpImage) . ' ' . escapeshellarg($stCoverImage));
+		sysCmd('mv ' . escapeshellarg($stTmpImageThm) . ' ' . escapeshellarg($stCoverImageThm));
+		sysCmd('mv ' . escapeshellarg($stTmpImageThmSm) . ' ' . escapeshellarg($stCoverImageThmSm));
 	} else if (!file_exists($stCoverImage)) {
-		sysCmd('cp "' . $defaultImage . '" "' . $stCoverImage . '"');
-		sysCmd('cp "' . $defaultImage . '" "' . $stCoverImageThm . '"');
-		sysCmd('cp "' . $defaultImage . '" "' . $stCoverImageThmSm . '"');
+		sysCmd('cp ' . escapeshellarg($defaultImage) . ' ' . escapeshellarg($stCoverImage));
+		sysCmd('cp ' . escapeshellarg($defaultImage) . ' ' . escapeshellarg($stCoverImageThm));
+		sysCmd('cp ' . escapeshellarg($defaultImage) . ' ' . escapeshellarg($stCoverImageThmSm));
 	}
 
 	sendFECmd('set_cover_image0'); // Hide spinner
@@ -261,10 +267,10 @@ function deleteStation($stationName, $stationPls) {
 	$result = sqlQuery("DELETE FROM cfg_radio WHERE name='" . SQLite3::escapeString($stationName) . "'", $dbh);
 
 	// Delete pls and logo image files
-	sysCmd('rm "' . MPD_MUSICROOT . $stationPls . '"');
-	sysCmd('rm "' . '/var/local/www/imagesw/radio-logos/' . $stationName . '.jpg"');
-	sysCmd('rm "' . '/var/local/www/imagesw/radio-logos/thumbs/' . $stationName . '.jpg"');
-	sysCmd('rm "' . '/var/local/www/imagesw/radio-logos/thumbs/' . $stationName . '_sm.jpg"');
+	sysCmd('rm ' . escapeshellarg(MPD_MUSICROOT . $stationPls));
+	sysCmd('rm ' . escapeshellarg('/var/local/www/imagesw/radio-logos/' . $stationName . '.jpg'));
+	sysCmd('rm ' . escapeshellarg('/var/local/www/imagesw/radio-logos/thumbs/' . $stationName . '.jpg'));
+	sysCmd('rm ' . escapeshellarg('/var/local/www/imagesw/radio-logos/thumbs/' . $stationName . '_sm.jpg'));
 
 	// Update time stamp on files so MPD picks up the change
 	sysCmd('find ' . MPD_MUSICROOT . 'RADIO -name *.pls -exec touch {} \+');
@@ -287,7 +293,7 @@ function putRadioViewShowHide($stBlock, $stType) {
 		$whereClause = "WHERE id > '499' AND substr(type,1 ,1) != 'f' AND type != 'rb'";
 	}
 
-	$result = sqlQuery("UPDATE cfg_radio SET type='" . $stType . "' " . $whereClause, $dbh);
+	$result = sqlQuery("UPDATE cfg_radio SET type='" . SQLite3::escapeString($stType) . "' " . $whereClause, $dbh);
 
 	// Update cfg_system and reset show/hide param to "No action"
 	$result = sqlRead('cfg_system', $dbh, 'radioview_show_hide');

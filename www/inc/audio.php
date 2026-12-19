@@ -188,6 +188,10 @@ function setAudioOut($output) {
 		stopQobuz();
 		startQobuz();
 	}
+	if ($_SESSION['soloistsvc'] == '1') {
+		stopSoloist();
+		startSoloist();
+	}
 
 	// Set HTTP server state
 	setMpdHttpd();
@@ -382,7 +386,7 @@ function checkOutputDeviceCache($deviceName, $cardNum) {
 				$volumeType = $cachedDev['mpd_volume_type'];
 			}
 		} else {
-			$volumeType = 'null';
+			$volumeType = $cachedDev['mpd_volume_type'];
 		}
 		$alsaOutputMode = $cachedDev['alsa_output_mode'];
 		$alsaMaxVolume = $cachedDev['alsa_max_volume'];
@@ -392,4 +396,21 @@ function checkOutputDeviceCache($deviceName, $cardNum) {
 		'mpd_volume_type' => $volumeType,
 		'alsa_output_mode' => $alsaOutputMode,
 		'alsa_max_volume' => $alsaMaxVolume,);
+}
+
+function setOutputDevice($cardNum, $deviceName) {
+	$dbh = sqlConnect();
+	$devCache = checkOutputDeviceCache($deviceName, $cardNum);
+	phpSession('write', 'cardnum', $cardNum);
+	phpSession('write', 'adevname', $deviceName);
+	phpSession('write', 'amixname', getAlsaMixerName($_SESSION['adevname']));
+	phpSession('write', 'alsavolume', getAlsaVolume($_SESSION['amixname']));
+	phpSession('write', 'alsavolume_max', $devCache['alsa_max_volume']);
+	phpSession('write', 'alsa_output_mode', $devCache['alsa_output_mode']);
+	sqlUpdate('cfg_mpd', $dbh, 'device', $cardNum);
+	sqlUpdate('cfg_mpd', $dbh, 'mixer_type', $devCache['mpd_volume_type']);
+	if ($_SESSION['camilladsp'] != 'off') {
+		phpSession('write', 'camilladsp_volume_sync', $devCache['mpd_volume_type'] == 'null' ? 'on' : 'off');
+	}
+	phpSession('write', 'volknob_mpd', '-1'); // Reset saved MPD volume
 }

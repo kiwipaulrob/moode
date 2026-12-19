@@ -7,7 +7,9 @@
 require_once __DIR__ . '/inc/common.php';
 require_once __DIR__ . '/inc/sql.php';
 
-if (false === ($sock = socket_create_listen(0))) {
+if (false === ($sock = socket_create(AF_INET, SOCK_STREAM, SOL_TCP)) ||
+	false === socket_bind($sock, '127.0.0.1', 0) ||
+	false === socket_listen($sock)) {
 	workerLog('engineCmd(): Socket create failed');
 	echo json_encode('socket create failed');
 	exit();
@@ -16,14 +18,11 @@ if (false === ($sock = socket_create_listen(0))) {
 socket_getsockname($sock, $addr, $port);
 //workerLog('engineCmd(): Listening on port (' . $port . '}');
 
-if (false === ($fp = fopen(PORT_FILE, 'a'))) {
+//workerLog('engineCmd(): Updating portfile (add ' . $port . ')');
+if (false === updPortFile($port, 'add')) {
 	workerLog('engineCmd(): File create failed');
 	echo json_encode('file create failed');
 	exit();
-} else {
-	//workerLog('engineCmd(): Updating portfile (add ' . $port . ')');
-	fwrite($fp, $port . "\n");
-	fclose($fp);
 }
 
 while ($sockres = socket_accept($sock)) {
@@ -43,7 +42,7 @@ while ($sockres = socket_accept($sock)) {
 socket_close($sock);
 
 //workerLog('engineCmd(): Updating portfile (remove ' . $port . ')');
-sysCmd('sed -i /' . $port . '/d ' . PORT_FILE);
+updPortFile($port, 'remove');
 
 // Special cmd handling
 if ($cmd == 'inpactive1') {

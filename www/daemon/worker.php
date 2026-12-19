@@ -13,6 +13,7 @@ require_once __DIR__ . '/../inc/autocfg.php';
 require_once __DIR__ . '/../inc/cdsp.php';
 require_once __DIR__ . '/../inc/eqp.php';
 require_once __DIR__ . '/../inc/mpd.php';
+require_once __DIR__ . '/../inc/mqtt.php';
 require_once __DIR__ . '/../inc/multiroom.php';
 require_once __DIR__ . '/../inc/music-library.php';
 require_once __DIR__ . '/../inc/music-source.php';
@@ -86,7 +87,9 @@ if ($userId == NO_USERID_DEFINED) {
 	// - Touchmon.php is launched by .xinitrc which runs as user
 	$nopasswdFile = '/etc/sudoers.d/010_' . $userId . '-nopasswd';
 	if (!file_exists($nopasswdFile)) {
-		sysCmd('echo "' . $userId . ' ALL=(ALL) NOPASSWD: ALL" | sudo tee ' . $nopasswdFile . '-nopasswd' . ' > /dev/null');
+		sysCmd('echo "' . $userId . ' ALL=(ALL) NOPASSWD: ALL" | sudo tee ' . $nopasswdFile . ' > /dev/null');
+		sysCmd('chmod 0440 ' . $nopasswdFile);
+		sysCmd('rm -f ' . $nopasswdFile . '-nopasswd');
 		workerLog('worker: Sudoers file:  created');
 	}
 }
@@ -125,6 +128,11 @@ if ($userId != NO_USERID_DEFINED) {
 	} else if ($status == 'Main header missing') {
 		// First boot import
 		sysCmd('cp -f /usr/share/moode-player/boot/firmware/config.txt /boot/firmware/');
+		// Patch cmdline.txt for headphone jack enable
+		if (!str_contains(file_get_contents(BOOT_CMDLINE_TXT), CFG_PI_HEADPHONE_JACK_ENABLE)) {
+			sysCmd('sed -i "s/$/ ' . CFG_PI_HEADPHONE_JACK_ENABLE . '/" ' . BOOT_CMDLINE_TXT);
+		}
+		// Reboot
 		sysCmd('reboot');
 	}
 }
@@ -149,7 +157,8 @@ $sessionVars = array(
 	'mpd_dbupdate_status',
 	'trackcover_url_cache',
 	'radio_track_covers',
-	'worker_responsiveness'
+	'worker_responsiveness',
+	'pi_audio_driver'
 );
 foreach ($sessionVars as $var) {
 	sysCmd('moodeutl -D ' . $var);
@@ -191,6 +200,8 @@ sysCmd('touch ' . LIBRESPOT_LOG);
 sysCmd('touch ' . SPOTEVENT_LOG);
 sysCmd('touch ' . PIBUZ_LOG);
 sysCmd('touch ' . QBZEVENT_LOG);
+sysCmd('touch ' . SOLOIST_LOG);
+sysCmd('touch ' . SOLEVENT_LOG);
 sysCmd('touch ' . SLPOWER_LOG);
 sysCmd('truncate ' . MOUNTMON_LOG . ' --size 0');
 sysCmd('mkdir ' . THMCACHE_DIR . ' > /dev/null 2>&1');
@@ -216,6 +227,8 @@ sysCmd('chmod 0666 ' . LIBRESPOT_LOG);
 sysCmd('chmod 0666 ' . SPOTEVENT_LOG);
 sysCmd('chmod 0666 ' . PIBUZ_LOG);
 sysCmd('chmod 0666 ' . QBZEVENT_LOG);
+sysCmd('chmod 0666 ' . SOLOIST_LOG);
+sysCmd('chmod 0666 ' . SOLEVENT_LOG);
 sysCmd('chmod 0666 ' . SLPOWER_LOG);
 sysCmd('chmod 0666 ' . MOODE_LOG);
 sysCmd('chmod 0666 ' . MOUNTMON_LOG);
@@ -237,6 +250,12 @@ if (file_exists(ALSA_PLUGIN_PATH . '/peppy.conf') && file_exists(ALSA_PLUGIN_PAT
 		sysCmd('rm ' . ALSA_PLUGIN_PATH . '/peppy.conf');
 		workerLog('worker: File check:    peppy is off, removed peppy.conf');
 	}
+}
+
+// CamillaDSP volume state file
+if (!file_exists(CDSP_VOLUME_STATE_FILE)) {
+	file_put_contents(CDSP_VOLUME_STATE_FILE, CDSP_VOLUME_STATE_DATA);
+	sysCmd('chown mpd:audio ' . CDSP_VOLUME_STATE_FILE);
 }
 
 // Moode-player package should set these but "file not found" errors occur so lets set them here
@@ -278,6 +297,7 @@ if ($importedHostName != $_SESSION['hostname']) { // != 'moode'
 	airplayname		Moode AirPlay
 	spotifyname		Moode Spotify
 	qobuzname		Moode Qobuz
+	soloistname		Moode Soloist
 	upnpname		Moode UPNP
 	dlnaname		Moode DLNA
 	squeezelite		Moode		In cfg_sl PLAYERNAME and squeezelite.conf, no session var
@@ -297,6 +317,8 @@ if ($importedHostName != $_SESSION['hostname']) { // != 'moode'
 	phpSession('write', 'spotifyname', ucfirst($importedHostName) . ' Spotify');
 	// Qobuz Connect
 	phpSession('write', 'qobuzname', ucfirst($importedHostName) . ' Qobuz');
+	// Spotify Soloist
+	phpSession('write', 'soloistname', ucfirst($importedHostName) . ' Soloist');
 	// Squeezelite
 	$newName = ucfirst($importedHostName);
 	$result = sqlQuery("UPDATE cfg_sl SET value='" . $newName . "' WHERE param='PLAYERNAME'", $dbh);
@@ -349,6 +371,15 @@ workerLog('worker: Home folder:   ' . $_SESSION['home_dir']);
 workerLog('worker: Time zone:     ' . $_SESSION['timezone']);
 workerLog('worker: Kbd layout:    ' . $_SESSION['keyboard']);
 workerLog('worker: Locale:        ' . sysCmd('cat /etc/default/locale | grep LANG= | cut -d"=" -f2')[0]);
+
+// NGINX version header (X-Moode-Server-Ver)
+$nginxVerConf = '/etc/nginx/moode-version.conf';
+$nginxVerHeader = 'add_header X-Moode-Server-Ver "' . explode(' ', getMoodeRel('verbose'))[0] . '" always;';
+if (!file_exists($nginxVerConf) || trim(file_get_contents($nginxVerConf)) != $nginxVerHeader) {
+	sysCmd("echo '" . $nginxVerHeader . "' | sudo tee " . $nginxVerConf . ' > /dev/null');
+	sysCmd('systemctl reload nginx');
+	workerLog('worker: NGINX version header: updated');
+}
 
 // HDMI port(s)
 // They are always on in Bookworm
@@ -455,14 +486,15 @@ if (file_exists('/etc/NetworkManager/system-connections/preconfigured.nmconnecti
 if (!isset($_SESSION['approto'])) {
 	$_SESSION['approto'] = 'rsn';
 }
-// NOTE: Fix for Pi-3B Hotspot fail (use wpa instead of rsn protocol)
+// NOTE: Workaround for Pi-3B Hotspot fail (use WPA instead of RSN protocol)
 $_SESSION['approto'] = $_SESSION['pi_type'] == '3B' ? 'wpa' : 'rsn';
 sysCmd("sed -i 's/proto=.*/proto=" . $_SESSION['approto'] . "/' /etc/NetworkManager/system-connections/Hotspot.nmconnection");
+sysCmd('nmcli connection load /etc/NetworkManager/system-connections/Hotspot.nmconnection');
 
 // Ethernet
 workerLog('worker: Eth0');
 if (!isset($_SESSION['eth0chk'])) {
-	$_SESSION['eth0chk'] == '0';
+	$_SESSION['eth0chk'] = '0';
 }
 $eth0 = sysCmd('ip addr list | grep eth0');
 if (empty($eth0)) {
@@ -799,11 +831,6 @@ workerLog('worker: MPD mixer      ' . $mixerType);
 if ($_SESSION['audioout'] == 'Local') {
 	phpSession('write', 'mpdmixer_local', $_SESSION['mpdmixer']);
 }
-// Pi integrated audio driver
-if (!isset($_SESSION['pi_audio_driver'])) {
-	$_SESSION['pi_audio_driver'] = PI_VC4_KMS_V3D;
-}
-workerLog('worker: Integ audio:   ' . $_SESSION['pi_audio_driver']);
 // Audio formats
 if ($cards[$_SESSION['cardnum']] == ALSA_EMPTY_CARD) {
 	workerLog('worker: Audio formats: WARNING: card ' . $_SESSION['cardnum'] . ' is empty');
@@ -1159,6 +1186,22 @@ if ($_SESSION['feat_bitmask'] & FEAT_QOBUZ) {
 }
 workerLog('worker: Qobuz Connect:   ' . $status);
 
+// Start Spotify Soloist renderer
+if ($_SESSION['feat_bitmask'] & FEAT_SOLOIST) {
+	sysCmd('touch ' . SOLOIST_KEY_FILE);
+	sysCmd('chown www-data:www-data ' . SOLOIST_KEY_FILE);
+	sysCmd('chmod 0600 ' . SOLOIST_KEY_FILE);
+	if (isset($_SESSION['soloistsvc']) && $_SESSION['soloistsvc'] == 1) {
+		$status = 'started';
+		startSoloist();
+	} else {
+		$status = 'available';
+	}
+} else {
+	$status = 'n/a';
+}
+workerLog('worker: Spotify Soloist: ' . $status);
+
 // Start Squeezelite renderer
 if ($_SESSION['feat_bitmask'] & FEAT_SQUEEZELITE) {
 	if (isset($_SESSION['slsvc']) && $_SESSION['slsvc'] == 1) {
@@ -1400,7 +1443,7 @@ if (0 === preg_match('/^((?!:\d+).)*$/', $_SESSION['local_display_url'])) {
 }
 $kioskUrl = $_SESSION['local_display_url'];
 $kioskUrl .= (strpos($kioskUrl, '?') === false ? '?' : '&') . 'kiosk=1';
-sysCmd("sed -i 's|--app.*|--app=\"" . str_replace('&', '\&', $kioskUrl) . "\" \\\\|' " . $_SESSION['home_dir'] . '/.xinitrc');
+sysCmdSed('s|--app.*|--app="' . addcslashes(addcslashes($kioskUrl, '"\\$`'), "\\&|\n") . '" \\\\|', $_SESSION['home_dir'] . '/.xinitrc');
 // - Screen blank interval
 if (!isset($_SESSION['scn_blank'])) {
 	$_SESSION['scn_blank'] = '600'; // 10 mins
@@ -1484,9 +1527,6 @@ workerLog('worker: On-screen kbd:    ' . ($_SESSION['on_screen_kbd'] == 'Enable'
 workerLog('worker: HDMI port:        ' . 'HDMI-1');
 workerLog('worker: HDMI orientation: ' . $_SESSION['hdmi_scn_orient']);
 // HDMI CEC control
-if (!isset($_SESSION['hdmi_cec'])) {
-	$_SESSION['hdmi_cec'] = 'off';
-}
 workerLog('worker: HDMI CEC control: ' . $_SESSION['hdmi_cec']);
 if (!isset($_SESSION['hdmi_cec_ver'])) {
 	$_SESSION['hdmi_cec_ver'] = '2.0';
@@ -1529,7 +1569,7 @@ workerLog('worker: Encoder params:   ' . $_SESSION['rotenc_params']);
 workerLog('worker: GPIO buttons:     ' . ($_SESSION['gpio_svc'] == '1' ? 'on' : 'off'));
 // Start LCD updater engine
 if (!isset($_SESSION['lcdup'])) {
-	$_SESSION['lcdup'] == '0';
+	$_SESSION['lcdup'] = '0';
 }
 if ($_SESSION['lcdup'] == '1') {
 	startLcdUpdater();
@@ -1549,6 +1589,18 @@ workerLog('worker: --');
 workerLog('worker: -- Miscellaneous');
 workerLog('worker: --');
 //----------------------------------------------------------------------------//
+
+// Renderer volume watch
+stopRendererWatch();
+
+// MQTT bridge
+if (!isset($_SESSION['mqttsvc'])) {
+	$_SESSION['mqttsvc'] = '0';
+}
+if ($_SESSION['mqttsvc'] == '1') {
+	startMqtt();
+}
+workerLog('worker: MQTT:                 ' . ($_SESSION['mqttsvc'] == '1' ? 'started' : 'off'));
 
 // Software update auto-check
 if (!isset($_SESSION['updater_auto_check'])) {
@@ -1605,9 +1657,8 @@ if (chkRendererActive() === true) {
 	// Set Knob volume to 0
 	phpSession('write', 'volknob', '0');
 	sysCmd('/var/www/util/vol.sh 0');
-	$result = sqlQuery("UPDATE cfg_system SET value='0' WHERE param='btactive' OR param='aplactive' OR
-		param='spotactive' OR param='qbzactive' OR param='slactive' OR param='paactive' OR param='rbactive' OR
-		param='inpactive'", $dbh);
+	$result = sqlQuery("UPDATE cfg_system SET value='0' WHERE param IN ('" .
+		implode("', '", array_keys(SOURCE_FLAGS)) . "')", $dbh);
 	workerLog('worker: Active flags:         at least one true');
 	workerLog('worker: Reset flags:          all reset to false');
 	workerLog('worker: MPD volume:           set to 0');
@@ -1617,7 +1668,7 @@ if (chkRendererActive() === true) {
 }
 
 // Engine-mpd socket timeout: Default is 600000 secs (7 days)
-$sockTimeout = $_SESSION['empd_socket_timeout'] == 'default' ? MPD_DEFAULT_SOCKET_TIMEOUT : $timeout;
+$sockTimeout = $_SESSION['empd_socket_timeout'] == 'default' ? MPD_DEFAULT_SOCKET_TIMEOUT : $_SESSION['empd_socket_timeout'];
 workerLog('worker: Engine-mpd:           socket timeout (' . $sockTimeout . ' secs)');
 
 //----------------------------------------------------------------------------//
@@ -1708,6 +1759,7 @@ $clkradio_stop_days = explode(',', substr($_SESSION['clkradio_stop'], 9));
 $aplactive = '0';
 $spotactive = '0';
 $qbzactive = '0';
+$solactive = '0';
 $slactive = '0';
 $paactive = '0';
 $rbactive = '0';
@@ -1952,6 +2004,10 @@ while (true) {
 		//debugLog('** chkQbzActive');
 		chkQbzActive();
 	}
+	if ($_SESSION['soloistsvc'] == '1') {
+		//debugLog('** chkSolActive');
+		chkSolActive();
+	}
 	if ($_SESSION['slsvc'] == '1') {
 		//debugLog('** chkSlActive');
 		chkSlActive();
@@ -1974,6 +2030,9 @@ while (true) {
 		//debugLog('** chkInpActive');
 		chkInpActive();
 	}
+	// Renderer volume watch
+	//debugLog('** chkRendererWatch');
+	chkRendererWatch();
 
 	// Displays
 	if ($_SESSION['local_display'] == '1' || $_SESSION['peppy_display'] == '1') {
@@ -2054,6 +2113,46 @@ while (true) {
 
 // RENDERERS
 
+// The renderer that connects takes over: end the other sessions without restoring the volume it has set
+function stopOtherRenderers($newFlag) {
+	$renderers = array(
+		'aplactive' => array('airplaysvc', 'stopAirPlay', 'startAirPlay'),
+		'spotactive' => array('spotifysvc', 'stopSpotify', 'startSpotify'),
+		'qbzactive' => array('qobuzsvc', 'stopQobuz', 'startQobuz'),
+		'solactive' => array('soloistsvc', 'stopSoloist', 'startSoloist')
+	);
+	foreach ($renderers as $flag => $fn) {
+		if ($flag != $newFlag && $GLOBALS[$flag] == '1') {
+			workerLog('worker: ' . $newFlag . ' takes over, stopping ' . $flag);
+			// NOTE: Cleared first so the disconnect event of the stopped renderer neither restores the volume nor resumes MPD
+			phpSession('write', $flag, '0');
+			$fn[1](true);
+			if ($_SESSION[$fn[0]] == '1') {
+				$fn[2]();
+			}
+		}
+	}
+
+	// The newcomer may have opened the audio device while the previous source (MPD or a stopped renderer) still held it:
+	// its output then failed and is not retried. Restart its stream when it plays but the device is not open
+	$sourceCtl = array('aplactive' => 'airplay', 'qbzactive' => 'qobuz', 'solactive' => 'soloist', 'btactive' => 'bluetooth');
+	if (isset($sourceCtl[$newFlag]) && !isPlaybackDeviceOpen($_SESSION['cardnum'])) {
+		$state = json_decode(sourceCtl($sourceCtl[$newFlag] . ' get'), true);
+		if (isset($state['state']) && $state['state'] == 'play') {
+			workerLog('worker: ' . $newFlag . ' output not open, restarting its stream');
+			sourceCtl($sourceCtl[$newFlag] . ' pause');
+			// NOTE: Soloist's PipeWire output only reopens the device from its suspended state: it stays in error after
+			// the failed open, or running on a CamillaDSP that exited. Wait for it to suspend once paused (up to 3 secs)
+			if ($newFlag == 'solactive') {
+				for ($i = 0; $i < 30 && getSoloistOutputState() != 'suspended'; $i++) {
+					usleep(100000);
+				}
+			}
+			sourceCtl($sourceCtl[$newFlag] . ' play');
+		}
+	}
+}
+
 // Bluetooth
 function chkBtActive() {
 	if (in_array($_SESSION['i2sdevice'], INP_SELECT_DEVICES)) {
@@ -2063,12 +2162,12 @@ function chkBtActive() {
 		}
 	}
 
-	$result = sysCmd('pgrep -l bluealsa-aplay');
-	if (strpos($result[0], 'bluealsa-aplay') !== false) {
+	if (isProcRunning('bluealsa-aplay')) {
 		// Do this section only once
 		if ($_SESSION['btactive'] == '0') {
 			phpSession('write', 'btactive', '1');
 			$GLOBALS['scnsaver_timeout'] = $_SESSION['scnsaver_timeout'];
+			stopOtherRenderers('btactive');
 			sysCmd('mpc stop'); // For added robustness
 			sendFECmd('btactive1');
 			startBtMeta();
@@ -2078,7 +2177,7 @@ function chkBtActive() {
 		        setALSAVolTo0dB($_SESSION['alsavolume_max_bt']);
 			}
 	        if ($_SESSION['camilladsp'] != 'off') {
-	            CamillaDSP::setCDSPVolTo0dB($_SESSION['cdspvolume_max_bt'] . '.0');
+	            CamillaDSP::setCDSPVolTo0dB($_SESSION['cdspvolume_max_bt'] . '.0', true);
 	        }
 
 			// Multiroom receivers
@@ -2147,6 +2246,7 @@ function chkAplActive() {
 		if ($GLOBALS['aplactive'] == '0') {
 			$GLOBALS['aplactive'] = '1';
 			$GLOBALS['scnsaver_timeout'] = $_SESSION['scnsaver_timeout'];
+			stopOtherRenderers('aplactive');
 			// NOTE: This is now done by the spspost.sh script
 			//sendFECmd('aplactive1');
 		}
@@ -2167,6 +2267,7 @@ function chkSpotActive() {
 		if ($GLOBALS['spotactive'] == '0') {
 			$GLOBALS['spotactive'] = '1';
 			$GLOBALS['scnsaver_timeout'] = $_SESSION['scnsaver_timeout'];
+			stopOtherRenderers('spotactive');
 			// NOTE: This is now done by the spotevent.sh script
 			//sendFECmd('spotactive1');
 		}
@@ -2187,6 +2288,7 @@ function chkQbzActive() {
 		if ($GLOBALS['qbzactive'] == '0') {
 			$GLOBALS['qbzactive'] = '1';
 			$GLOBALS['scnsaver_timeout'] = $_SESSION['scnsaver_timeout'];
+			stopOtherRenderers('qbzactive');
 			// NOTE: This is now done by the qbzevent.sh script
 			//sendFECmd('qbzactive1');
 		}
@@ -2197,6 +2299,27 @@ function chkQbzActive() {
 			sendFECmd('qbzactive0');
 			stopQobuz();
 			startQobuz();
+		}
+	}
+}
+// Spotify Soloist
+function chkSolActive() {
+	// Get directly from SQL since solevent.sh script can't update the session
+	$result = sqlQuery("SELECT value FROM cfg_system WHERE param='solactive'", $GLOBALS['dbh']);
+	if ($result[0]['value'] == '1') {
+		// Do this section only once
+		if ($GLOBALS['solactive'] == '0') {
+			$GLOBALS['solactive'] = '1';
+			$GLOBALS['scnsaver_timeout'] = $_SESSION['scnsaver_timeout'];
+			stopOtherRenderers('solactive');
+			// NOTE: This is done by the solevent.sh script
+			//sendFECmd('solactive1');
+		}
+	} else {
+		// Do this section only once
+		if ($GLOBALS['solactive'] == '1') {
+			$GLOBALS['solactive'] = '0';
+			sendFECmd('solactive0');
 		}
 	}
 }
@@ -2251,7 +2374,7 @@ function chkRbActive() {
 	$result = sysCmd('pgrep -c mono-sgen');
 	if ($result[0] > 0) {
 		$rendererNotActive = ($_SESSION['btactive'] == '0' && $GLOBALS['aplactive'] == '0' && $GLOBALS['spotactive'] == '0'
-			&& $GLOBALS['qbzactive'] == '0' && $GLOBALS['slactive'] == '0' && $_SESSION['paactive']
+			&& $GLOBALS['qbzactive'] == '0' && $GLOBALS['solactive'] == '0' && $GLOBALS['slactive'] == '0' && $_SESSION['paactive']
 			&& $_SESSION['rxactive'] == '0' && $GLOBALS['inpactive'] == '0');
 		$mpdNotPlaying = empty(sysCmd('mpc status | grep playing')[0]) ? true : false;
 		$alsaOutputActive = sysCmd('cat /proc/asound/card' . $_SESSION['cardnum'] . '/pcm0p/sub0/hw_params')[0] == 'closed' ? false : true;
@@ -2316,7 +2439,7 @@ function chkInpActive() {
 
 // Attached display on/off status
 function chkAttachedDisplayOnOff() {
-	$result = sysCmd('DISPLAY=:0 xset q | grep "Monitor" | awk \'{print $3}\'')[0];
+	$result = exec('DISPLAY=:0 xset q | grep "Monitor" | awk \'{print $3}\'');
 	$currentOnOff = $result == 'On' ? 'on' : 'off';
 	if ($_SESSION['local_display_onoff'] != $currentOnOff) {
 		$_SESSION['local_display_onoff'] = $currentOnOff;
@@ -2327,8 +2450,7 @@ function chkAttachedDisplayOnOff() {
 function chkPeppyGainMon() {
 	// The meter gain is only as good as the daemon that publishes it: if it dies the
 	// needles keep displaying the last dB and silently stop following the volume.
-	// The [.] keeps the pattern from matching the shell that runs pgrep itself.
-	if (sysCmd('pgrep -c -f "peppy-gain[.]php"')[0] == '0') {
+	if (!isProcRunning('peppy-gain.php')) {
 		workerLog('worker: Peppy gain monitor: not running, restarted');
 		startPeppyGainMon();
 	}
@@ -2590,6 +2712,8 @@ function updExtMetaFile() {
 		$renderer = 'Spotify Active';
 	} else if ($GLOBALS['qbzactive'] == '1') {
 		$renderer = 'Qobuz Active';
+	} else if ($GLOBALS['solactive'] == '1') {
+		$renderer = 'Soloist Active';
 	} else if ($GLOBALS['slactive'] == '1') {
 		$renderer = 'Squeezelite Active';
 	} else if ($GLOBALS['rbactive'] == '1') {
@@ -2611,6 +2735,8 @@ function updExtMetaFile() {
 				$rendererMeta = json_decode(file_get_contents(APLMETA_CACHE_FILE), true);
 			} else if ($GLOBALS['spotactive'] == '1') {
 				$rendererMeta = json_decode(file_get_contents(SPOTMETA_CACHE_FILE), true);
+			} else if ($GLOBALS['solactive'] == '1') {
+				$rendererMeta = json_decode(file_get_contents(SOLMETA_CACHE_FILE), true);
 			} else {
 				$rendererMeta = '';
 			}
@@ -2624,7 +2750,7 @@ function updExtMetaFile() {
 			$fileData['file'] != $renderer ||
 			$fileData['outrate'] != $hwParamsFormat ||
 			(
-				($GLOBALS['aplactive'] == '1' || $GLOBALS['spotactive'] == '1') &&
+				($GLOBALS['aplactive'] == '1' || $GLOBALS['spotactive'] == '1' || $GLOBALS['solactive'] == '1') &&
 				($fileData['title'] != $rendererMeta['title'] || $fileData['album'] != $rendererMeta['album'])
 			)
 		) {
@@ -2684,6 +2810,8 @@ function updExtMetaFile() {
 				$data .= 'track=' . $current['track'] . "\n";
 				$data .= 'date=' . $current['date'] . "\n";
 				$data .= 'composer=' . $current['composer'] . "\n";
+				$data .= 'genre=' . $current['genre'] . "\n";
+				$data .= 'performer=' . $current['performer'] . "\n";
 				// Other
 				$data .= 'encoded=' . $current['encoded'] . "\n";
 				$data .= 'bitrate=' . $current['bitrate'] . "\n";
@@ -2772,12 +2900,12 @@ function updPlayHistory() {
 
 		// Search url
 		$searcheng = 'http://www.google.com/search?q=';
-		$searchurl = '<a href="' . $searcheng . $searchstr . '" class="playhistory-link target-blank-link" target="_blank"><i class="fa-solid fa-sharp fa-external-link-square"></i></a>';
+		$searchurl = '<a href="' . htmlEsc($searcheng . $searchstr) . '" class="playhistory-link target-blank-link" target="_blank"><i class="fa-solid fa-sharp fa-external-link-square"></i></a>';
 
 		// Update playback history log
 		if ($title != '' && $title != $_SESSION['phistsong']) {
 			$_SESSION['phistsong'] = $title; // Store title as-is
-			$historyItem = '<li class="playhistory-item"><div>' . date('Y-m-d H:i') . $searchurl . $title . '</div><span>' . $artist . ' - ' . $album . '</span></li>';
+			$historyItem = '<li class="playhistory-item"><div>' . date('Y-m-d H:i') . $searchurl . htmlEsc($title) . '</div><span>' . htmlEsc($artist) . ' - ' . htmlEsc($album) . '</span></li>';
 	        if (false === $fh = fopen(PLAY_HISTORY_LOG, 'a')) {
 	            workerLog('worker: addPlayHistoryItem(): File open failed on ' . PLAY_HISTORY_LOG);
 	        } else {
@@ -2955,17 +3083,54 @@ function runQueuedJob() {
 
 		// Library saved searches
 		case 'create_saved_search':
-			$fh = fopen(LIBSEARCH_BASE . $_SESSION['w_queueargs'] . '.json', 'w');
+			$file = LIBSEARCH_BASE . $_SESSION['w_queueargs'] . '.json';
+			$fh = fopen($file, 'w');
 			$data = json_encode(['filter_type' => $_SESSION['library_flatlist_filter'], 'filter_str' => $_SESSION['library_flatlist_filter_str']]);
 			fwrite($fh, $data);
 			fclose($fh);
-			sysCmd('chmod 0777 "' . $file . '"');
+			sysCmd('chmod 0777 ' . escapeshellarg($file));
 			break;
 
 		// mpd-config jobs
 		case 'mpdrestart':
 			sysCmd('systemctl restart mpd');
 			break;
+		case 'usb_audio_hotplug':
+			// Queue args: add|remove,cardnum
+			$queueArgs = explode(',', $_SESSION['w_queueargs']);
+			if (chkRendererActive() === true || $_SESSION['multiroom_tx'] == 'On' || $_SESSION['multiroom_rx'] == 'On') {
+				break;
+			}
+			// Previous output devices, most recent last
+			$prevDevices = is_array($_SESSION['usb_audio_prev'] ?? null) ? $_SESSION['usb_audio_prev'] : array();
+			if ($queueArgs[0] == 'add') {
+				$cardNum = $queueArgs[1];
+				if ($cardNum == $_SESSION['cardnum'] || !isUSBDevice($cardNum)) {
+					break;
+				}
+				$deviceName = getAlsaDeviceNames()[$cardNum];
+				$prevDevices = array_values(array_diff($prevDevices, array($deviceName, $_SESSION['adevname'])));
+				$prevDevices[] = $_SESSION['adevname'];
+				$_SESSION['usb_audio_prev'] = array_slice($prevDevices, -8);
+			} else {
+				// Switch back to the most recent previous device still present if the current one was unplugged
+				if (getAlsaCardNumForDevice($_SESSION['adevname']) != ALSA_EMPTY_CARD) {
+					break;
+				}
+				$cardNum = ALSA_EMPTY_CARD;
+				while (!empty($prevDevices) && $cardNum == ALSA_EMPTY_CARD) {
+					$deviceName = array_pop($prevDevices);
+					$cardNum = getAlsaCardNumForDevice($deviceName);
+				}
+				$_SESSION['usb_audio_prev'] = $prevDevices;
+				if ($cardNum == ALSA_EMPTY_CARD) {
+					break;
+				}
+			}
+			workerLog('worker: USB audio hotplug: output device ' . $cardNum . ':' . $deviceName);
+			setOutputDevice($cardNum, $deviceName);
+			$_SESSION['w_queueargs'] = '1,0'; // $deviceChange,$mixerChange
+			// Fall through to mpdcfg
 		case 'mpdcfg':
 			$playing = sysCmd('mpc status | grep "\[playing\]"');
 			sysCmd('mpc stop');
@@ -2998,14 +3163,16 @@ function runQueuedJob() {
 			} else {
 				closeMpdSock($sock);
 
-				// Output device change (cardnum)
-				if ($deviceChange == '0') {
-					$startPlay = true;
-				} else {
+				$startPlay = true;
+				// Output device change: 0=no change | 1=changed
+				if ($deviceChange == '1') {
 					$startPlay = false;
+					if ($_SESSION['camilladsp'] != 'off' && $_SESSION['mpdmixer'] != 'null') {
+						CamillaDSP::setCDSPVolTo0dB();
+					}
 					sysCmd('/var/www/util/vol.sh 0');
 				}
-				// Volume type change (MPD mixer_type))
+				// Volume type change: 0=no change | camilladsp | hardware | software | fixed
 				if ($mixerChange != '0') {
 					$startPlay = false;
 					if ($mixerChange == 'camilladsp') {
@@ -3017,10 +3184,7 @@ function runQueuedJob() {
 						}
 						sysCmd('/var/www/util/vol.sh 0');
 					}
-					 // Refresh connected clients
-					//DELETE:sendFECmd('refresh_screen');
 				}
-
 				// Start play if was playing
 				if (!empty($playing) && $startPlay === true) {
 					sysCmd('mpc play');
@@ -3042,6 +3206,10 @@ function runQueuedJob() {
 				if ($_SESSION['qobuzsvc'] == 1) {
 					stopQobuz();
 					startQobuz();
+				}
+				if ($_SESSION['soloistsvc'] == 1) {
+					stopSoloist();
+					startSoloist();
 				}
 				if ($_SESSION['slsvc'] == 1) {
 					stopSqueezelite();
@@ -3104,6 +3272,10 @@ function runQueuedJob() {
 				if ($_SESSION['qobuzsvc'] == 1) {
 					stopQobuz();
 					startQobuz();
+				}
+				if ($_SESSION['soloistsvc'] == 1) {
+					stopSoloist();
+					startSoloist();
 				}
 				if ($_SESSION['slsvc'] == 1) {
 					stopSqueezelite();
@@ -3244,6 +3416,10 @@ function runQueuedJob() {
 				stopQobuz();
 				startQobuz();
 			}
+			if ($_SESSION['soloistsvc'] == 1) {
+				stopSoloist();
+				startSoloist();
+			}
 			// Reenable HTTP server (if indicated)
 			setMpdHttpd();
 
@@ -3327,12 +3503,38 @@ function runQueuedJob() {
 				sysCmd('mpc play');
 			}
 			break;
+		// Spotify Soloist
+		case 'soloistsvc':
+			stopSoloist();
+			if ($_SESSION['soloistsvc'] == 1) {
+				startSoloist();
+			}
+			if ($_SESSION['w_queueargs'] == 'disconnect_renderer' && $_SESSION['rsmaftersol'] == 'Yes') {
+				sysCmd('mpc play');
+			}
+			break;
+		case 'soloist_clear_credentials':
+			stopSoloist();
+			sysCmd('rm -rf ' . SOLOIST_DATA_DIR);
+			if ($_SESSION['soloistsvc'] == 1) {
+				startSoloist();
+			}
+			break;
+		case 'soloist_clear_cache':
+			stopSoloist();
+			sysCmd('rm -rf ' . SOLOIST_CACHE_DIR . '/cache');
+			if ($_SESSION['soloistsvc'] == 1) {
+				startSoloist();
+			}
+			break;
 		case 'install_airplay':
 		case 'install_spotify':
 		case 'install_qobuz':
+		case 'install_soloist':
 			// Log file and plugin type
 			$fullLog = $_SESSION['home_dir'] . '/' . $_SESSION['w_queue'] . '.log';
-			$types = array('install_airplay' => 'airplay', 'install_spotify' => 'spotify-connect', 'install_qobuz' => 'qobuz-connect');
+			$types = array('install_airplay' => 'airplay', 'install_spotify' => 'spotify-connect', 'install_qobuz' => 'qobuz-connect',
+				'install_soloist' => 'soloist');
 			$type = $types[$_SESSION['w_queue']];
 			// Install plugin
 			$plugin = sqlQuery("SELECT plugin FROM cfg_plugin WHERE component='renderer' AND type='" . $type . "'", $GLOBALS['dbh'])[0]['plugin'];
@@ -3446,6 +3648,10 @@ function runQueuedJob() {
 				stopQobuz();
 				startQobuz();
 			}
+			if ($_SESSION['soloistsvc'] == 1) {
+				stopSoloist();
+				startSoloist();
+			}
 			break;
 		case 'multiroom_tx_restart':
 			stopMultiroomSender();
@@ -3533,10 +3739,6 @@ function runQueuedJob() {
 		case 'cpugov':
 			sysCmd('sh -c ' . "'" . 'echo "' . $_SESSION['w_queueargs'] . '" | tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor' . "'");
 			break;
-		case 'pi_audio_driver':
-			$value = $_SESSION['w_queueargs'];
-			updBootConfigTxt('upd_pi_audio_driver', $value);
-			break;
 		case 'pci_express':
 			$value = $_SESSION['w_queueargs'];
 			updBootConfigTxt('upd_pci_express', $value);
@@ -3569,6 +3771,18 @@ function runQueuedJob() {
 		case 'external_antenna':
 			$value = $_SESSION['w_queueargs'] == '0' ? '#' : '';
 			updBootConfigTxt('upd_external_antenna', $value);
+			break;
+		case 'mqttsvc':
+			stopMqtt();
+			if ($_SESSION['mqttsvc'] == '1') {
+				startMqtt();
+			}
+			break;
+		case 'mqtt_remove':
+			stopMqtt();
+			foreach (removeMqtt() as $line) {
+				workerLog('worker: MQTT ' . $line);
+			}
 			break;
 		case 'actled': // LED0
 			if ($_SESSION['pi_modelnum'] < 5) {
@@ -3718,7 +3932,7 @@ function runQueuedJob() {
 		case 'local_display_url':
 			$kioskUrl = $_SESSION['w_queueargs'];
 			$kioskUrl .= (strpos($kioskUrl, '?') === false ? '?' : '&') . 'kiosk=1';
-			sysCmd("sed -i 's|--app.*|--app=\"" . str_replace('&', '\&', $kioskUrl) . "\" \\\\|' " . $_SESSION['home_dir'] . '/.xinitrc');
+			sysCmdSed('s|--app.*|--app="' . addcslashes(addcslashes($kioskUrl, '"\\$`'), "\\&|\n") . '" \\\\|', $_SESSION['home_dir'] . '/.xinitrc');
 			stopLocalDisplay();
 			startLocalDisplay();
 			break;
@@ -3905,9 +4119,10 @@ function runQueuedJob() {
 		case 'set_ralogo_image':
 		case 'set_plcover_image':
 			$job = $_SESSION['w_queue'];
-			$queueArgs = explode(',', $_SESSION['w_queueargs'], 2);
-			$imgName = $queueArgs[0];
-			$imgData = base64_decode($queueArgs[1], true);
+			// Split at the last comma: the name may contain commas, the base64 data never does
+			$sep = strrpos($_SESSION['w_queueargs'], ',');
+			$imgName = substr($_SESSION['w_queueargs'], 0, $sep);
+			$imgData = base64_decode(substr($_SESSION['w_queueargs'], $sep + 1), true);
 
 			if ($job == 'set_ralogo_image') {
 				$imgDir = RADIO_LOGOS_ROOT;
@@ -3925,7 +4140,7 @@ function runQueuedJob() {
 				$fh = fopen($file, 'w');
 				fwrite($fh, $imgData);
 				fclose($fh);
-				sysCmd('chmod 0777 "' . $file . '"');
+				sysCmd('chmod 0777 ' . escapeshellarg($file));
 
 				// Thumbnail
 				$imgStr = file_get_contents($file);
