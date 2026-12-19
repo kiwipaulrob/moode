@@ -278,6 +278,9 @@ The upper bound is deliberately narrow: `aiosendspin` major bumps have required 
 
 ## Changelog
 
+- **moOde 10.3.8 (r1038) re-merge** — fork rebased onto upstream r1038. Feature-bit collision resolved: upstream assigned bit 262144 to `FEAT_SOLOIST`, so `FEAT_SENDSPIN` moves to 524288 (next free bit). The installer migrates existing databases automatically (legacy SendSpin rows prove a pre-r1038 fork install: the old bit is cleared and the new bit set; native r1038 masks are untouched). Homepage display script now loads from `header.php` (the runtime serves built `footer.min.php`, so a `footer.php` edit never loads). Renderer overlay/worker handover rework in r1038 reconciled; `generateSendspinService()` copies (renderer.php + installer) verified identical, including `--keep-device-open`. **Not yet live-verified on 10.3.8** — live verification follows the in-place Pi update (see `docs/moode-r1038-update-runbook.md`).
+
+
 ### Unreleased
 
 - Add `keep_device_open` config (`cfg_sendspin`, config-page *Keep device open* select: close on stop / 5–60 s hold / always) wired through to the daemon's `--keep-device-open` flag (DAC click fix). Default `0` (close on stop). See "DAC relay clicks" above.
