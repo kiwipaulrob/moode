@@ -1,11 +1,16 @@
 # moOde r1038 (10.3.8) update runbook — Pi (MoodeNew)
 
-Status at time of writing: fork code finalised on `chore/r1038-merge`
-(merge of upstream r1038 + SendSpin fork + Pi-deployed fixes + feat-bit
-migration). `sendspin-advanced` fast-forwarded to it. The Pi still runs
-moOde 10.3.7 with installer v4.1.12 (pre-keep-device-open) until this
-runbook is executed with Paul's go-ahead. Live verification on 10.3.8 is
-**pending** — do not claim it until step 5 passes.
+Status: **executed and live-verified 2026-12-20.** The Pi was updated
+in place 10.3.7 → 10.3.8 (kernel 6.18.65), the fork was pulled to
+`b66bf230`, and installer `--force` repaired SendSpin to 19/19 with the
+feat-bit migration applied (490487 → 750583; the −2048 versus the plain
+migration arithmetic is r1038 dropping the removed Spotify Connect bit).
+Verification step 5 passed: services active, `ssp-config.php` HTTP 200
+including the Keep device open (DAC) control, `_audioout` still slaves
+to camilladsp with the Q150 Spinorama config loaded, no new PHP errors
+since the successful boot. Note: the first boot on the new kernel hung
+before userspace started (ping OK, no TCP listeners); a physical
+power-cycle cleared it and later boots are normal.
 
 ## Preconditions
 
@@ -54,9 +59,8 @@ runbook is executed with Paul's go-ahead. Live verification on 10.3.8 is
    - SendSpin playback from Music Assistant: sound, no stutter; volume
      knob governs; no new PHP errors in `/var/log/nginx/error.log`
      since the reboot timestamp
-6. **Only after 5 passes:** update README Requirements to
-   "Live-verified on moOde 10.3.8" (date + installer result), remove the
-   "not yet live-verified" note, commit + push.
+6. **Done 2026-12-20:** README updated to live-verified on moOde 10.3.8
+   and pushed (see the r1038 changelog entry).
 
 ## Rollback
 
