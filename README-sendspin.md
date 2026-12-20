@@ -63,12 +63,12 @@ Many USB DACs (SMSL/XMOS-class and similar) contain a muting relay that engages 
 - **Device stays busy.** With any hold (especially `always`), other renderers (AirPlay, Spotify Connect, local MPD) cannot open the DAC until the hold expires or SendSpin is stopped.
 - **Amp power scripts** that switch on ALSA device state (#233) will never see the device close while a hold is active — use `0` if you rely on them.
 - **Power:** a held device draws power and the DAC stays awake; on battery-powered Pies this is measurable.
-- **Requirements:** `--keep-device-open` needs a SendSpin release containing #367. On older clients the flag is unknown and the daemon will fail to start — the installer pins the client version, so only set a non-zero value after the installer has been re-run against a release that contains it (the nightly release watch will announce it).
+- **Requirements:** `--keep-device-open` needs a SendSpin release containing #367 — **not yet released** as of 2026-12-20 (PR merged to upstream `main` 2026-12-09; latest release/PyPI is 9.1.0, which does not contain it). The fork's service generator probes the installed client's `daemon --help` and only emits the flag when supported, so older clients (8.0.0, 9.1.0) run safely with close-on-stop behaviour and a warning if a hold is configured. The installer pins the client line (`>=9.1.0,<9.2`); bump the pin when a #367-containing release ships.
 - **Validation:** only `0`, `always`, or a positive integer are accepted; anything else falls back to `0` when the service is regenerated.
 
 ## Installer
 
-**`moode-sendspin-installer.sh`** — Full-featured installer with backup, uninstall, component detection, and all features. **Current version: v4.1.12** (SendSpin 8.0.0 pin + aiosendspin `>=9.1.1,<9.2` override; v4.1.12 range pin + honest Update button (patches via the button, majors via the installer); moOde 10.3.8 / r1038 support (feature-bit migration included); v4.1.9 audit fixes: SENDSPINMETA_FILE constant, ExecStopPost name sync, backup-restore stdout fix, complete uninstall; v4.1.10 minor batch: dead update-check removal, ssp-config key allowlist, setup guide fetched from repo, moode-worker.service removal; fork issue #21 fixes: confirmation prompts read from /dev/tty so piped `curl | sudo bash` installs stay answerable, SendSpin stop-hook renamed to `sendspin-spspost.sh` so moOde's stock Spotify `spspost.sh` is never installed over or deleted; idempotent re-runs — safe to run repeatedly, no duplicate DB rows; partial installations detected and repaired automatically; boot-time auto-start honors the UI toggle).
+**`moode-sendspin-installer.sh`** — Full-featured installer with backup, uninstall, component detection, and all features. **Current version: v4.1.13** (SendSpin 9.1.0 pin `>=9.1.0,<9.2`, no aiosendspin override — retired with the repin; v4.1.12 range pin + honest Update button (patches via the button, majors via the installer); moOde 10.3.8 / r1038 support (feature-bit migration included); v4.1.9 audit fixes: SENDSPINMETA_FILE constant, ExecStopPost name sync, backup-restore stdout fix, complete uninstall; v4.1.10 minor batch: dead update-check removal, ssp-config key allowlist, setup guide fetched from repo, moode-worker.service removal; fork issue #21 fixes: confirmation prompts read from /dev/tty so piped `curl | sudo bash` installs stay answerable, SendSpin stop-hook renamed to `sendspin-spspost.sh` so moOde's stock Spotify `spspost.sh` is never installed over or deleted; idempotent re-runs — safe to run repeatedly, no duplicate DB rows; partial installations detected and repaired automatically; boot-time auto-start honors the UI toggle).
 
 ### Installation
 
@@ -269,19 +269,23 @@ Audio keeps playing (a different message), so the client still looks healthy whi
 
 Tracked upstream as **Sendspin-Protocol/sendspin#280** and **#278**; resolved by the SendSpin 8.0.0 / aiosendspin 9.1.1 upgrade (2026-10-17, verified live on this Pi).
 
-**What the installer does (v4.1.11+):** it records an `--overrides` entry for `aiosendspin>=9.1.1,<9.2` in the uv tool receipt (previously `>=6.1.1,<6.2` — the 8.0.0 upgrade resolved upstream #280, since aiosendspin 9.1.x parses `seek_relative`). This is a *declared* override, not a hand-patched environment, so it also survives `uv tool upgrade` (which otherwise re-resolves straight back to 6.0.x). Check it with:
+**What the installer did (v4.1.11–v4.1.12, 8.0.0 pin era):** it recorded an `--overrides` entry for `aiosendspin>=9.1.1,<9.2` in the uv tool receipt (previously `>=6.1.1,<6.2`). That was a *declared* override, not a hand-patched environment, so it also survived `uv tool upgrade` (which otherwise re-resolves straight back to 6.0.x).
+
+**Retired with the 9.1.0 repin (v4.1.13):** `sendspin 9.1.0` itself requires `aiosendspin~=10.2.2` (which includes `seek_relative` parsing and the pairing/encryption stack), so no override is needed — and the old `>=9.1.1,<9.2` cap must not be applied, as it would fight the 9.1.0 resolution. The installer now only *removes* the stale override file (`/etc/moode-sendspin-aiosendspin.overrides.txt`) and reinstalls the pinned client so the uv receipt drops the old entry. On a 9.1.0 install there should be **no** `overrides` line:
 
 ```bash
-grep overrides /root/.local/share/uv/tools/sendspin/uv-receipt.toml
+grep overrides /root/.local/share/uv/tools/sendspin/uv-receipt.toml   # expect: no match
 ```
-
-The upper bound is deliberately narrow: `aiosendspin` major bumps have required code migration in `sendspin` before (see upstream PR #276), so each override pins the additive delta verified at the time. The 9.x line arrived with SendSpin 8.0.0 itself, so the current override follows it.
 
 ## Changelog
 
 - **moOde 10.3.8 (r1038) re-merge** — fork rebased onto upstream r1038. Feature-bit collision resolved: upstream assigned bit 262144 to `FEAT_SOLOIST`, so `FEAT_SENDSPIN` moves to 524288 (next free bit). The installer migrates existing databases automatically (legacy SendSpin rows prove a pre-r1038 fork install: the old bit is cleared and the new bit set; native r1038 masks are untouched). Homepage display script now loads from `header.php` (the runtime serves built `footer.min.php`, so a `footer.php` edit never loads). Renderer overlay/worker handover rework in r1038 reconciled; `generateSendspinService()` copies (renderer.php + installer) verified identical, including `--keep-device-open`. Live-verified 2026-12-20 on the Pi (in-place 10.3.7→10.3.8, installer 11/19→19/19 via `--force`, reboot; first boot on kernel 6.18.65 hung pre-userspace and needed a physical power-cycle — see the r1038 runbook).
 
-### 8.0.0 (2026-10-12) — currently deployed on this Pi
+### 9.1.0 repin (installer v4.1.13)
+
+- Repinned the SendSpin client from 8.0.0 (`>=8.0.0,<8.1`) to **9.1.0** (`>=9.1.0,<9.2`). Requires Music Assistant ≥2.10.8 (Sendspin protocol 1.0); verified against MA 2.11.1. The 8.0.0-era aiosendspin override (`>=9.1.1,<9.2`) is retired — 9.1.0 requires `aiosendspin~=10.2.2` natively. `--keep-device-open` (#367) is **not** in 9.1.0 (merged to upstream `main` only); the generator capability gate omits it safely until a containing release is pinned.
+
+### 8.0.0 (2026-10-12) — previously deployed on this Pi (superseded by the 9.1.0 repin)
 
 This release adds encryption and pairing, and needs Music Assistant 2.10 or newer.
 

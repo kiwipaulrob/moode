@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# moOde SendSpin Integration Installer v4.1.12
+# moOde SendSpin Integration Installer v4.1.13
 # Repository: https://github.com/kiwipaulrob/moode
 # Branch: sendspin-advanced
 #
@@ -19,18 +19,20 @@
 # CONFIGURATION
 # ============================================================================
 
-SCRIPT_VERSION="4.1.12"
+SCRIPT_VERSION="4.1.13"
 REPO_OWNER="kiwipaulrob"
 REPO_NAME="moode"
 BRANCH="sendspin-advanced"
-SENDSPIN_VERSION="8.0.0"
-# Patch channel: the pin is a >= floor with a <8.1-style ceiling so the
-# ssp-config Update button (bare `uv tool upgrade`) can deliver 8.0.x patches.
-# New majors still need an installer change (new floor + override range).
-SENDSPIN_PIN_SPEC=">=8.0.0,<8.1"
-# aiosendspin workaround — see ensure_aiosendspin_override() and README (upstream sendspin#280)
-AIOSENDSPIN_OVERRIDE_SPEC=">=9.1.1,<9.2"
-AIOSENDSPIN_MIN_VERSION="9.1.1"
+SENDSPIN_VERSION="9.1.0"
+# Patch channel: the pin is a >= floor with a <9.2-style ceiling so the
+# ssp-config Update button (bare `uv tool upgrade`) can deliver 9.1.x patches.
+# New majors still need an installer change (new floor).
+SENDSPIN_PIN_SPEC=">=9.1.0,<9.2"
+# Legacy aiosendspin override file from the 8.0.0 pin era (upstream
+# Sendspin-Protocol/sendspin#280 workaround). sendspin 9.1.0 itself requires
+# aiosendspin~=10.2.2, so the old >=9.1.1,<9.2 override must NOT be applied;
+# ensure_aiosendspin_override() below now only removes the stale file and
+# reinstalls the pinned client so the uv receipt drops the old override.
 AIOSENDSPIN_OVERRIDE_FILE="/etc/moode-sendspin-aiosendspin.overrides.txt"
 BASE_URL="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${BRANCH}"
 
@@ -319,10 +321,8 @@ detect_header_php_meta() {
 }
 
 detect_aiosendspin_override() {
-    local sp cur
-    sp=$(ls -d /root/.local/share/uv/tools/sendspin/lib/python*/site-packages 2>/dev/null | head -1)
-    cur=$(ls "$sp" 2>/dev/null | sed -n 's/^aiosendspin-\([0-9][0-9.]*\)\.dist-info$/\1/p' | head -1)
-    [[ -n "$cur" ]] && [[ "$(printf '%s\n%s\n' "$AIOSENDSPIN_MIN_VERSION" "$cur" | sort -V | head -1)" == "$AIOSENDSPIN_MIN_VERSION" ]]
+    # True while a stale pre-9.1.0 override file is still on disk.
+    [[ -f "$AIOSENDSPIN_OVERRIDE_FILE" ]]
 }
 
 # ============================================================================
@@ -387,43 +387,35 @@ check_installation() {
 # PREREQUISITES (Python, uv, sendspin CLI)
 # ============================================================================
 
-# Apply the aiosendspin override (upstream Sendspin-Protocol/sendspin#280).
-# sendspin 8.0.0 needs aiosendspin 9.1.x (pairing/encryption stack:
-# cpace, noiseprotocol, cryptography).
-# aiosendspin 6.1.0 added seek/seek_relative to MediaCommand, and servers now
-# advertise them (Music Assistant 2.10.x sends seek_relative). On 6.0.x the
-# value cannot be parsed and, because supported_commands is typed
-# list[MediaCommand], the WHOLE server/state message is discarded — so
-# controller state (volume/mute/repeat/shuffle) silently stops syncing while
-# audio keeps playing and the client still looks alive.
-#
-# The override is recorded in the uv tool receipt, which makes it a declared
-# part of the resolution rather than a hand-patched environment — so it also
-# survives `uv tool upgrade` (which would otherwise re-resolve back to 6.0.x).
-# Remove it once upstream relaxes the pin.
+# Retire the aiosendspin override (formerly for upstream
+# Sendspin-Protocol/sendspin#280 on the 8.0.0 pin). sendspin 9.1.0 requires
+# aiosendspin~=10.2.2 natively (pairing/encryption stack + seek_relative),
+# so no override is needed or permitted any more. See
+# ensure_aiosendspin_override() below.
 ensure_aiosendspin_override() {
-    local sp cur new
-    sp=$(ls -d /root/.local/share/uv/tools/sendspin/lib/python*/site-packages 2>/dev/null | head -1)
-    cur=$(ls "$sp" 2>/dev/null | sed -n 's/^aiosendspin-\([0-9][0-9.]*\)\.dist-info$/\1/p' | head -1)
-
-    if detect_aiosendspin_override; then
-        log_info "  aiosendspin ${cur} satisfies the override (${AIOSENDSPIN_OVERRIDE_SPEC})"
+    # Retired with the 9.1.0 pin: sendspin 9.1.0 requires aiosendspin~=10.2.2
+    # natively, so the 8.0.0-era override (>=9.1.1,<9.2, for upstream
+    # Sendspin-Protocol/sendspin#280) must not be applied. Remove the stale
+    # override file and reinstall the pinned client so the uv receipt no
+    # longer carries it (otherwise bare `uv tool upgrade` keeps honouring
+    # the old cap). No-op on installs that never had the override.
+    if ! detect_aiosendspin_override; then
+        log_info "  No stale aiosendspin override present"
         return 0
     fi
 
-    log_info "  Applying aiosendspin override ${AIOSENDSPIN_OVERRIDE_SPEC} (upstream sendspin#280)"
-    printf 'aiosendspin%s\n' "$AIOSENDSPIN_OVERRIDE_SPEC" > "$AIOSENDSPIN_OVERRIDE_FILE" || {
-        log_warn "  Could not write ${AIOSENDSPIN_OVERRIDE_FILE}"
+    log_info "  Removing stale aiosendspin override (retired with the 9.1.0 pin)"
+    rm -f "$AIOSENDSPIN_OVERRIDE_FILE" || {
+        log_warn "  Could not remove ${AIOSENDSPIN_OVERRIDE_FILE}"
         return 1
     }
 
-    if uv tool install "sendspin${SENDSPIN_PIN_SPEC}" --overrides "$AIOSENDSPIN_OVERRIDE_FILE" -q; then
-        new=$(ls "$sp" 2>/dev/null | sed -n 's/^aiosendspin-\([0-9][0-9.]*\)\.dist-info$/\1/p' | head -1)
-        log_success "  aiosendspin override applied (${cur:-none} -> ${new:-unknown})"
+    if uv tool install --force "sendspin${SENDSPIN_PIN_SPEC}" -q; then
+        log_success "  Stale aiosendspin override removed; pinned client reinstalled without it"
         return 0
     fi
 
-    log_warn "  Could not apply the aiosendspin override"
+    log_warn "  Could not reinstall pinned client without override"
     return 1
 }
 
@@ -453,25 +445,39 @@ install_prerequisites() {
         pip3 install uv --break-system-packages -q
     fi
     
-    # Check/install sendspin CLI (pinned to the 8.0.x line: fresh installs are
+    # Check/install sendspin CLI (pinned to the 9.1.x line: fresh installs are
     # reproducible; patches arrive via the ssp-config Update button, majors via
-    # an installer pin bump)
+    # an installer pin bump). A deliberate repin upgrades an out-of-line
+    # installation in place instead of leaving it behind silently.
     if ! command -v sendspin &>/dev/null; then
         log_info "  Installing sendspin CLI ${SENDSPIN_PIN_SPEC} via uv..."
         uv tool install "sendspin${SENDSPIN_PIN_SPEC}" -q
         log_success "  sendspin CLI installed ($(sendspin --version 2>/dev/null || echo 'unknown'))"
     else
         local installed_version pin_line
-        installed_version=$(sendspin --version 2>/dev/null || echo 'unknown')
+        installed_version=$(sudo /root/.local/share/uv/tools/sendspin/bin/sendspin --version 2>/dev/null || echo 'unknown')
         pin_line="${SENDSPIN_VERSION%.*}"
-        if [[ "$installed_version" != *"$pin_line."* ]]; then
-            log_warn "  sendspin CLI is ${installed_version} (installer pin line is v${pin_line}.x); leaving as-is"
-        else
-            log_info "  sendspin CLI already installed (${installed_version})"
+        cleaned_version=$(echo "$installed_version" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+        if [[ -z "$cleaned_version" ]]; then
+            cleaned_version="$installed_version"
         fi
+        if [[ "$cleaned_version" == "$pin_line"* ]]; then
+            log_info "  sendspin CLI already installed (${cleaned_version}, on pinned line v${pin_line}.x)"
+        else
+            log_info "  sendspin CLI is ${cleaned_version}; upgrading to pinned line ${SENDSPIN_PIN_SPEC} (deliberate repin)..."
+            sudo systemctl stop sendspin >/dev/null 2>&1 || true
+            if uv tool install --force "sendspin${SENDSPIN_PIN_SPEC}" -q; then
+                log_success "  sendspin CLI upgraded ($(sudo /root/.local/share/uv/tools/sendspin/bin/sendspin --version 2>/dev/null || echo 'unknown'))"
+            else
+                log_error "  sendspin CLI upgrade to ${SENDSPIN_PIN_SPEC} failed"
+                return 1
+            fi
+            sudo systemctl start sendspin >/dev/null 2>&1 || true
+        fi
+        installed_version="$cleaned_version"
     fi
 
-    ensure_aiosendspin_override || log_warn "  aiosendspin override not applied - Music Assistant controller state may not sync"
+    ensure_aiosendspin_override || log_warn "  stale aiosendspin override retirement incomplete - check ${AIOSENDSPIN_OVERRIDE_FILE}"
 
     # Tune PHP-FPM pool for better responsiveness with SendSpin metadata polling
     local php_ver
@@ -813,8 +819,7 @@ function generateSendspinService($dbh = null) {
     ExecStartPre=/var/local/www/commandw/sendspin-spspre.sh
     ExecStart=/root/.local/share/uv/tools/sendspin/bin/sendspin daemon --audio-device _audioout --audio-format {$audio_format} --name moode-sendspin \\
         --log-level {$log_level} \\
-{$keep_open_arg}
-        --hook-start /var/local/www/commandw/sendspin-metadata.sh \\
+{$keep_open_arg}        --hook-start /var/local/www/commandw/sendspin-metadata.sh \\
         --hook-stop /var/local/www/commandw/sendspin-metadata.sh
     ExecStopPost=/var/local/www/commandw/sendspin-spspost.sh
     Restart=on-failure

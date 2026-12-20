@@ -1069,8 +1069,7 @@ function generateSendspinService($dbh = null) {
     ExecStartPre=/var/local/www/commandw/sendspin-spspre.sh
     ExecStart=/root/.local/share/uv/tools/sendspin/bin/sendspin daemon --audio-device _audioout --audio-format {$audio_format} --name moode-sendspin \\
         --log-level {$log_level} \
-{$keep_open_arg}
-        --hook-start /var/local/www/commandw/sendspin-metadata.sh \
+{$keep_open_arg}        --hook-start /var/local/www/commandw/sendspin-metadata.sh \
         --hook-stop /var/local/www/commandw/sendspin-metadata.sh
     ExecStopPost=/var/local/www/commandw/sendspin-spspost.sh
     Restart=on-failure

@@ -165,6 +165,17 @@ for src in "www/inc/renderer.php" "moode-sendspin-installer.sh"; do
     if [ "$n" = "1" ]; then ok "single gated emit in $src"; else bad "emit count $n in $src (want 1)"; fi
 done
 
+echo "=== 6d. SendSpin client pin (9.1.0 line, no stale aiosendspin override) ==="
+grep -q '^SENDSPIN_VERSION="9.1.0"' moode-sendspin-installer.sh && ok "SENDSPIN_VERSION is 9.1.0" || bad "SENDSPIN_VERSION is 9.1.0"
+grep -q 'SENDSPIN_PIN_SPEC=">=9.1.0,<9.2"' moode-sendspin-installer.sh && ok "pin spec >=9.1.0,<9.2" || bad "pin spec >=9.1.0,<9.2"
+# the retired 8.0.0-era override spec must not be applied anywhere
+if grep -q 'AIOSENDSPIN_OVERRIDE_SPEC=' moode-sendspin-installer.sh; then bad "stale AIOSENDSPIN_OVERRIDE_SPEC still defined"; else ok "no active AIOSENDSPIN_OVERRIDE_SPEC"; fi
+if grep -q -- '--overrides "$AIOSENDSPIN_OVERRIDE_FILE"' moode-sendspin-installer.sh; then bad "installer still applies --overrides"; else ok "installer does not apply --overrides"; fi
+grep -q "Removing stale aiosendspin override" moode-sendspin-installer.sh && ok "stale override retirement present" || bad "stale override retirement present"
+# generated unit must not gain a blank line when the flag is unsupported:
+# the emit token must be directly followed by the hook-start line (no lone line)
+grep -qF '{$keep_open_arg}        --hook-start' www/inc/renderer.php && ok "renderer emit joined (no blank line)" || bad "renderer emit joined (no blank line)"
+
 echo "=== 7. Anchor survival ==="
 grep -q "worker: RoonBridge:      ' . \$status" www/daemon/worker.php && ok "RoonBridge log anchor" || bad "RoonBridge anchor"
 grep -q "case 'rbrestart':" www/daemon/worker.php && ok "case rbrestart" || bad "rbrestart"
