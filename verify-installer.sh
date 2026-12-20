@@ -172,6 +172,7 @@ grep -q 'SENDSPIN_PIN_SPEC=">=9.1.0,<9.2"' moode-sendspin-installer.sh && ok "pi
 if grep -q 'AIOSENDSPIN_OVERRIDE_SPEC=' moode-sendspin-installer.sh; then bad "stale AIOSENDSPIN_OVERRIDE_SPEC still defined"; else ok "no active AIOSENDSPIN_OVERRIDE_SPEC"; fi
 if grep -q -- '--overrides "$AIOSENDSPIN_OVERRIDE_FILE"' moode-sendspin-installer.sh; then bad "installer still applies --overrides"; else ok "installer does not apply --overrides"; fi
 grep -q "Removing stale aiosendspin override" moode-sendspin-installer.sh && ok "stale override retirement present" || bad "stale override retirement present"
+if grep -q "stale aiosendspin override still present" moode-sendspin-installer.sh; then ok "post-install verify warns on stale override"; else bad "post-install verify warns on stale override"; fi
 # generated unit must not gain a blank line when the flag is unsupported:
 # the emit token must be directly followed by the hook-start line (no lone line)
 grep -qF '{$keep_open_arg}        --hook-start' www/inc/renderer.php && ok "renderer emit joined (no blank line)" || bad "renderer emit joined (no blank line)"

@@ -2193,7 +2193,7 @@ run_installation() {
         detect_sendspin_display_js || { log_error "sendspin-display.js verification failed"; verify_passed=false; }
         detect_header_php_meta || { log_warn "header.php JS include may be missing"; }
         verify_header_php_built || { log_error "header.php is the UNBUILT source variant - the web UI will render unstyled"; verify_passed=false; }
-        detect_aiosendspin_override || { log_warn "aiosendspin override missing - MA controller state may not sync (upstream sendspin#280)"; }
+        if detect_aiosendspin_override; then log_warn "stale aiosendspin override still present - retirement incomplete (see ensure_aiosendspin_override)"; fi
         detect_sendspin_metadata_sink || { log_warn "sendspin-metadata-sink.py not deployed (HA metadata requires it)"; }
         detect_sendspin_metadata_sink_service || { log_warn "sendspin-metadata-sink.service not installed"; }
     fi
