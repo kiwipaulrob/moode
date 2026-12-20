@@ -112,7 +112,7 @@
 				</span>
 				<a aria-label="Help" class="config-info-toggle" data-cmd="info-alsa-device" href="#notarget"><i class="fa-regular fa-sharp fa-info-circle"></i></a>
 				<span id="info-alsa-device" class="config-help-info">
-					SendSpin plays through moOde's shared <code>_audioout</code> output — the same output used by MPD, AirPlay and Spotify, so renderers never clash over the DAC. If CamillaDSP is enabled, audio passes through it first (your speaker/room EQ), then out to the DAC (<code>plughw:$_select[alsa_cardnum],0</code> — $_select[alsa_devname]); otherwise it goes straight to the DAC. Volume follows moOde's volume control, with any CamillaDSP level applied in the DSP chain.
+					SendSpin plays through moOde's shared <code>_audioout</code> output — the same output used by MPD, AirPlay and Spotify, so renderers never clash over the DAC. If CamillaDSP is enabled, audio passes through it first (your speaker/room EQ), then out to the DAC (<code>plughw:$_select[alsa_cardnum],0</code>$_select[alsa_devname_dash]); otherwise it goes straight to the DAC. Volume follows moOde's volume control, with any CamillaDSP level applied in the DSP chain.
 				</span>
 			</div>
 

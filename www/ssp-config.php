@@ -210,6 +210,8 @@ $cardResult = sysCmd("sqlite3 /var/local/www/db/moode-sqlite3.db \"SELECT value 
 $_select['alsa_cardnum'] = (!empty($cardResult) && isset($cardResult[0])) ? trim($cardResult[0]) : '?';
 $nameResult = sysCmd("sqlite3 /var/local/www/db/moode-sqlite3.db \"SELECT value FROM cfg_system WHERE param='devname'\" 2>/dev/null");
 $_select['alsa_devname'] = (!empty($nameResult) && isset($nameResult[0]) && trim($nameResult[0]) !== '') ? trim($nameResult[0]) : 'plughw:' . $_select['alsa_cardnum'] . ',0';
+// Dash-name for the help text: only when a real device name is known
+$_select['alsa_devname_dash'] = ($_select['alsa_devname'] === 'plughw:' . $_select['alsa_cardnum'] . ',0') ? '' : ' — ' . $_select['alsa_devname'];
 
 waitWorker('ssp_config');
 
