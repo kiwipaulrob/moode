@@ -151,6 +151,20 @@ for spec in "490487:1:752631" "490487:0:1014775" "488439:0:1012727" "226295:1:75
     if [[ $MIG -eq $WANT ]]; then ok "bitmask migrate in=$IN legacy=$LEG -> $MIG"; else bad "bitmask migrate in=$IN legacy=$LEG -> $MIG (want $WANT)"; fi
 done
 
+echo "=== 6c. keep-device-open capability gate (no flag on unsupported clients) ==="
+# The generator must probe client support; unconditional emission crash-loops
+# on clients without --keep-device-open (observed live 2026-12-20, exit 2)
+for src in "www/inc/renderer.php" "moode-sendspin-installer.sh"; do
+    if grep -q "clientSupportsKeepOpen" "$src" && grep -q "daemon --help" "$src" && grep -q "keep_open_arg" "$src"; then
+        ok "capability gate in $src"
+    else
+        bad "capability gate in $src"
+    fi
+    # the old unconditional emit line must be gone (only inside the gated assignment)
+    n=$(grep -c -- "--keep-device-open {\$keep_open}" "$src" || true)
+    if [ "$n" = "1" ]; then ok "single gated emit in $src"; else bad "emit count $n in $src (want 1)"; fi
+done
+
 echo "=== 7. Anchor survival ==="
 grep -q "worker: RoonBridge:      ' . \$status" www/daemon/worker.php && ok "RoonBridge log anchor" || bad "RoonBridge anchor"
 grep -q "case 'rbrestart':" www/daemon/worker.php && ok "case rbrestart" || bad "rbrestart"

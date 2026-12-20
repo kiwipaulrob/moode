@@ -1031,6 +1031,30 @@ function generateSendspinService($dbh = null) {
         $log_level = in_array($cfg['log_level'] ?? '', ['DEBUG', 'INFO', 'WARNING', 'ERROR']) ? $cfg['log_level'] : 'INFO';
         $keep_open = $cfg['keep_device_open'] ?? '0';
         $keep_open = preg_match('/^(0|always|[1-9][0-9]*)$/', (string)$keep_open) ? (string)$keep_open : '0';
+        // Capability gate: --keep-device-open only exists in newer SendSpin
+        // clients (upstream #367). Emitting it unconditionally makes older
+        // clients exit 2 ("unrecognized arguments"), which systemd then
+        // restart-loops forever. Probe the installed client and emit the
+        // flag only when supported; warn when a hold is configured but
+        // unsupported (close-on-stop behaviour then applies silently).
+        $keep_open_arg = '';
+        $clientSupportsKeepOpen = false;
+        $helpOut = sysCmd('sudo /root/.local/share/uv/tools/sendspin/bin/sendspin daemon --help 2>&1');
+        if (is_array($helpOut)) {
+            foreach ($helpOut as $helpLine) {
+                if (strpos($helpLine, '--keep-device-open') !== false) {
+                    $clientSupportsKeepOpen = true;
+                    break;
+                }
+            }
+        }
+        if ($clientSupportsKeepOpen) {
+            $keep_open_arg = "        --keep-device-open {$keep_open} \
+";
+        } elseif ($keep_open !== '0') {
+            workerLog('generateSendspinService(): WARNING keep_device_open=' . $keep_open
+                . ' ignored - installed sendspin client does not support --keep-device-open');
+        }
 
         $audio_format = "{$codec}:{$rate}:{$depth}:2";
 
@@ -1045,7 +1069,7 @@ function generateSendspinService($dbh = null) {
     ExecStartPre=/var/local/www/commandw/sendspin-spspre.sh
     ExecStart=/root/.local/share/uv/tools/sendspin/bin/sendspin daemon --audio-device _audioout --audio-format {$audio_format} --name moode-sendspin \\
         --log-level {$log_level} \
-        --keep-device-open {$keep_open} \
+{$keep_open_arg}
         --hook-start /var/local/www/commandw/sendspin-metadata.sh \
         --hook-stop /var/local/www/commandw/sendspin-metadata.sh
     ExecStopPost=/var/local/www/commandw/sendspin-spspost.sh
