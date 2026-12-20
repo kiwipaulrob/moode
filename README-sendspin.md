@@ -68,7 +68,7 @@ Many USB DACs (SMSL/XMOS-class and similar) contain a muting relay that engages 
 
 ## Installer
 
-**`moode-sendspin-installer.sh`** — Full-featured installer with backup, uninstall, component detection, and all features. **Current version: v4.1.12** (SendSpin 8.0.0 pin + aiosendspin `>=9.1.1,<9.2` override; v4.1.12 range pin + honest Update button (patches via the button, majors via the installer); moOde 10.3.7 / r1037 support; v4.1.9 audit fixes: SENDSPINMETA_FILE constant, ExecStopPost name sync, backup-restore stdout fix, complete uninstall; v4.1.10 minor batch: dead update-check removal, ssp-config key allowlist, setup guide fetched from repo, moode-worker.service removal; fork issue #21 fixes: confirmation prompts read from /dev/tty so piped `curl | sudo bash` installs stay answerable, SendSpin stop-hook renamed to `sendspin-spspost.sh` so moOde's stock Spotify `spspost.sh` is never installed over or deleted; idempotent re-runs — safe to run repeatedly, no duplicate DB rows; partial installations detected and repaired automatically; boot-time auto-start honors the UI toggle).
+**`moode-sendspin-installer.sh`** — Full-featured installer with backup, uninstall, component detection, and all features. **Current version: v4.1.12** (SendSpin 8.0.0 pin + aiosendspin `>=9.1.1,<9.2` override; v4.1.12 range pin + honest Update button (patches via the button, majors via the installer); moOde 10.3.8 / r1038 support (feature-bit migration included); v4.1.9 audit fixes: SENDSPINMETA_FILE constant, ExecStopPost name sync, backup-restore stdout fix, complete uninstall; v4.1.10 minor batch: dead update-check removal, ssp-config key allowlist, setup guide fetched from repo, moode-worker.service removal; fork issue #21 fixes: confirmation prompts read from /dev/tty so piped `curl | sudo bash` installs stay answerable, SendSpin stop-hook renamed to `sendspin-spspost.sh` so moOde's stock Spotify `spspost.sh` is never installed over or deleted; idempotent re-runs — safe to run repeatedly, no duplicate DB rows; partial installations detected and repaired automatically; boot-time auto-start honors the UI toggle).
 
 ### Installation
 
@@ -280,11 +280,6 @@ The upper bound is deliberately narrow: `aiosendspin` major bumps have required 
 ## Changelog
 
 - **moOde 10.3.8 (r1038) re-merge** — fork rebased onto upstream r1038. Feature-bit collision resolved: upstream assigned bit 262144 to `FEAT_SOLOIST`, so `FEAT_SENDSPIN` moves to 524288 (next free bit). The installer migrates existing databases automatically (legacy SendSpin rows prove a pre-r1038 fork install: the old bit is cleared and the new bit set; native r1038 masks are untouched). Homepage display script now loads from `header.php` (the runtime serves built `footer.min.php`, so a `footer.php` edit never loads). Renderer overlay/worker handover rework in r1038 reconciled; `generateSendspinService()` copies (renderer.php + installer) verified identical, including `--keep-device-open`. Live-verified 2026-12-20 on the Pi (in-place 10.3.7→10.3.8, installer 11/19→19/19 via `--force`, reboot; first boot on kernel 6.18.65 hung pre-userspace and needed a physical power-cycle — see the r1038 runbook).
-
-
-### Unreleased
-
-- Add `keep_device_open` config (`cfg_sendspin`, config-page *Keep device open* select: close on stop / 5–60 s hold / always) wired through to the daemon's `--keep-device-open` flag (DAC click fix). Default `0` (close on stop). See "DAC relay clicks" above.
 
 ### 8.0.0 (2026-10-12) — currently deployed on this Pi
 
